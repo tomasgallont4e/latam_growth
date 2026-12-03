@@ -1003,7 +1003,7 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
   assert.equal(head.rows[0].available, true);
   assert.equal(head.rows[0].accounts, 2);
   const rows = load.snapshots.filter((s) => /^product_usage_\d+$/.test(s.key)).flatMap((s) => s.rows);
-  assert.deepEqual(rows[0], { created: '2026-11-04', first_project: '2026-11-05', signin_days: ['2026-11-05', '2026-11-06'], internal: false });
+  assert.deepEqual(rows[0], { created: '2026-11-04', first_project: '2026-11-05', signin_days: ['2026-11-05', '2026-11-06'], internal: false, paid_started: null, paid_plan: null, paid_cancelled: null });
   assert.equal(rows[1].first_project, null);
   assert.equal(rows[1].internal, true);
   assert.ok(rows.every((r) => !('uid' in r) && !('portal_user_id' in r)), 'no identifiers stored');
