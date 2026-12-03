@@ -135,6 +135,30 @@
     out.push(retention);
     return out;
   }
+  // New accounts since Nov 1 that started a paid subscription (PostHog subscription_started per
+  // portal account, from the synced product_usage rows). HubSpot is shown only as a cross-check.
+  const PAID_SINCE = '2026-11-01';
+  function paidSection(data, cutoff, hp) {
+    const U = A.ui;
+    const title = 'New accounts that moved to paid';
+    const sub = `PostHog subscription_started · external accounts created since ${U.dshort(PAID_SINCE)}`;
+    const cardTitle = 'From account to paid subscription';
+    if (!data.cov || !data.cov.paid_event) return U.section(title, sub, U.card({ title: cardTitle, body: U.empty('No data yet', 'Shows after the next PostHog sync.', 'credit-card') }));
+    const r = A.productUsage.paidConversion({ accounts: data.accounts, since: PAID_SINCE, cutoff });
+    const more = r.paid ? ` ${U.fmt(r.active)} still paying · median ${U.fmt(r.median_days_to_paid)} days from account to payment.` : '';
+    const body = `<div class="overview-metric-value">${U.fmt(r.paid)} of ${U.fmt(r.accounts)}</div>`
+      + `<p class="card-note">${U.esc(`${r.share == null ? '–' : U.pct(r.share, 1)} of the external accounts created from ${U.dshort(PAID_SINCE)} to ${U.dshort(cutoff)} started a paid subscription after creating the account.${more}`)}</p>`;
+    const plans = r.paid ? U.table([
+      { t: 'Plan', f: (x) => (x.plan ? U.esc(x.plan) : '<span class="text-muted">No plan name</span>') },
+      { t: 'Moved to paid', num: 1, f: (x) => U.fmt(x.accounts) },
+      { t: 'Still paying', num: 1, f: (x) => U.fmt(x.active) },
+    ], r.by_plan) : '';
+    const live = data.cov.paid_live_events === 0 ? ' No live subscription_started has arrived yet. The events so far are the history loaded on Nov 12, so a 0 can also mean the live event is not sent.' : '';
+    const hsStarted = hp.ok ? (hp.row.months || []).filter((m) => m.month >= PAID_SINCE.slice(0, 7)).reduce((n, m) => n + (m.started || 0), 0) : null;
+    const check = hp.ok ? ` Cross-check in HubSpot: ${U.fmt(hsStarted)} subscription${hsStarted === 1 ? '' : 's'} started since ${U.dshort(PAID_SINCE)} across all accounts, ${U.fmt(hp.row.active)} active in total.` : '';
+    const note = `<p class="card-note">Matched by portal account inside PostHog; internal accounts excluded.${U.esc(live + check)}</p>`;
+    return U.section(title, sub, U.card({ title: cardTitle, body: body + plans + note }));
+  }
   function render() {
     const U = A.ui, P = A.productUsage;
     const from = A.LAUNCH;
@@ -184,6 +208,7 @@
     ], s.cohorts.slice().reverse()) : U.empty('No cohorts yet', 'No external account_created in this period.', 'users');
     const note = '<p class="card-note">Unique accounts are keyed by portal_user_id inside PostHog; no identifier is stored here. Open cohort = created less than 7 days before the cut, so it can still activate. Small cohorts move the rate a lot; read it with its n.</p>';
     return U.section('Product usage', 'PostHog · unique portal accounts and distinct projects · separate from the acquisition funnel', header + `<div class="grid-3">${kpis.join('')}</div>`)
+      + paidSection(data, cutoff, hp)
       + plansSection(hp)
       + U.section('Daily trend', 'Last 14 consolidated days. Units differ per column; nothing is added across them.', U.card({ title: 'Daily activity and projects', body: trend }))
       + U.section('Cohorts by account creation day', '7-day activation = first project_created on day 0 to 6 after account_created.', U.card({ title: 'Activation cohorts', body: cohorts + note }))
