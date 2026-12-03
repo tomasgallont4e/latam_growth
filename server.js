@@ -25,6 +25,7 @@ const dailyFunnel = require('./lib/dailyFunnel');
 const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
+const { separateRocket } = require('./lib/latamScope');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -68,7 +69,7 @@ app.get('/api/data', async (req, res, next) => {
     const clean = (rows) => rows.map(({ _at, ...r }) => r);
     res.json({
       generated_at: new Date().toISOString(),
-      metrics: clean(await store.list('metric')),
+      metrics: clean(separateRocket(await store.list('metric'))),
       snapshots: clean(await store.list('snapshot')),
       events: clean(await store.list('event')),
       notes: clean(await store.list('note')),
@@ -125,7 +126,7 @@ app.get('/api/daily-funnel', async (req, res, next) => {
     if (month != null && !dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
     res.json(dailyFunnel.build({
       month, now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
       snapshots: await store.list('snapshot'), sources: await sourcesView(),
     }));
   } catch (e) { next(e); }
@@ -138,7 +139,7 @@ app.get('/api/month-review', async (req, res, next) => {
     if (!dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
     const input = {
       now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
       snapshots: await store.list('snapshot'), sources: await sourcesView(),
     };
     res.json(monthReview.build({ cur: dailyFunnel.build({ ...input, month }), prev: dailyFunnel.build({ ...input, month: monthReview.prevMonth(month) }) }));

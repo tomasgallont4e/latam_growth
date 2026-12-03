@@ -66,13 +66,15 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       + [source, campaign].map((x) => ` OR match(${low(x)}, '${TEST_PREFIX}') OR match(${low(x)}, '${TEST_PROBE}')`).join('') + ')';
   }
 
+  // Rocket.new campaigns run worldwide, outside the LATAM program (also used by lib/latamScope.js on the server).
+  function isRocketCampaign(campaign) { return ROCKET_CAMPAIGN.test(norm(campaign)); }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
     if (isTest({ source, medium, campaign })) return 'test';
     const hit = LINKS.find((l) => l.source === s && l.medium === m && l.campaign === c);
     if (hit) return hit.key;
-  if (s === 'google' && m === 'cpc' && ROCKET_CAMPAIGN.test(c)) return 'rocket';
+  if (s === 'google' && m === 'cpc' && isRocketCampaign(c)) return 'rocket';
     if (m === 'email' && DN_EMAIL_SOURCES.has(s)) return 'referral';
     if (m === 'influencer' && c === PROGRAM_CAMPAIGN) return 'influencer';
     if (META_SOURCES.has(s) && META_MEDIUMS.has(m)) return 'meta';
@@ -85,7 +87,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, classify, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, classify, isRocketCampaign, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);
