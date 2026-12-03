@@ -10,11 +10,16 @@
 // One difference from project 290, decided on 2026-11-23: the Meta Ads (boosted Instagram posts) land with
 // instagram or facebook / paid_social and their own campaign (launch_latam_202611), so any campaign with that
 // source and a paid medium is its own channel, Meta Ads, instead of Other UTM.
+// Added on 2026-12-02: the Google Search campaign for Rocket.new users lands with google / cpc / from-rocket
+// (from_rocket is accepted too, in case the name is aligned to the UTM convention) and is its own channel,
+// Rocket · Google Search, instead of Other UTM.
 (function (root) {
   const LINKS = [
     { key: 'referral', source: 'equipo', medium: 'referral', campaign: 'developer-network' },
     { key: 'gmail', source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611' },
     { key: 'linkedin', source: 'linkedin', medium: 'paid_social', campaign: 'early_builders_co_202611' },
+    { key: 'rocket', source: 'google', medium: 'cpc', campaign: 'from-rocket' },
+    { key: 'rocket', source: 'google', medium: 'cpc', campaign: 'from_rocket' },
   ];
   const DN_EMAIL_SOURCES = new Set(['hs_email', 'hs_automation', 'hubspot']);
   const PROGRAM_CAMPAIGN = 'early_builders_co_202611';
@@ -28,7 +33,8 @@
     { key: 'linkedin', label: 'LinkedIn paid', rule: 'linkedin / paid_social / early_builders_co_202611', group: 'program', platform: 'LinkedIn Ads' },
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
-    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links or Meta Ads', group: 'general' },
+    { key: 'rocket', label: 'Rocket · Google Search', rule: 'google / cpc / from-rocket (or from_rocket) · Google Search campaign for Rocket.new users', group: 'general', platform: 'Google Ads' },
+    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads or Rocket', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
   ];
