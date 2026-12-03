@@ -28,6 +28,7 @@ const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
 const { separateRocket } = require('./lib/latamScope');
+const fixedSync = require('./lib/fixedSync');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -593,6 +594,23 @@ async function autoSync() {
   }
 }
 
+// Fixed sync for the Rocket readout (lib/fixedSync.js): weekdays at 4:30 pm Bogotá, every configured source except
+// Clarity, through the same one-at-a-time queue. A source already syncing is skipped, as in autoSync.
+async function fixedSyncRun() {
+  for (const k of fixedSync.sourcesFor(Object.keys(connectors), configured)) {
+    if (syncing.has(k)) { console.log('fixed sync', k, 'skipped: already running'); continue; }
+    try { const r = await runSync(k); console.log('fixed sync', k, r.metrics, r.events); }
+    catch (e) { console.error('fixed sync', k, e.message); }
+  }
+}
+function scheduleFixedSync(after = new Date()) {
+  const at = fixedSync.nextRun(after, fixedSync.parseAt(process.env.FIXED_SYNC_AT));
+  console.log('fixed sync next run', at.toISOString());
+  setTimeout(async () => {
+    try { await fixedSyncRun(); } finally { scheduleFixedSync(new Date(Math.max(Date.now(), at.getTime()) + 60e3)); }
+  }, Math.max(0, at.getTime() - Date.now()));
+}
+
 (async () => {
   await store.init();
   const liveSources = new Set(Object.keys(connectors).filter(configured));
@@ -617,4 +635,6 @@ async function autoSync() {
   }
   void autoSync();
   setInterval(autoSync, Math.max(1, Number(process.env.SYNC_EVERY_HOURS || 6)) * 3600e3);
+  if (fixedSync.enabled()) scheduleFixedSync();
+  else console.log('Fixed 4:30 pm sync disabled (FIXED_SYNC=0).');
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });

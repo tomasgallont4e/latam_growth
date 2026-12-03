@@ -68,6 +68,8 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
 
   // Rocket.new campaigns run worldwide, outside the LATAM program (also used by lib/latamScope.js on the server).
   function isRocketCampaign(campaign) { return ROCKET_CAMPAIGN.test(norm(campaign)); }
+  // The same Rocket rule as a HogQL condition over one SQL expression (the PostHog queries of the Rocket view).
+  function rocketSql(campaign) { return `match(lower(trim(toString(${campaign}))), '${ROCKET_CAMPAIGN.source}')`; }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
@@ -87,7 +89,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, classify, isRocketCampaign, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, classify, isRocketCampaign, rocketSql, ROCKET_CAMPAIGN, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);
