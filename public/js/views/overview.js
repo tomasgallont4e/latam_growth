@@ -1,11 +1,26 @@
 'use strict';
-/* Overview: opens with the MONTHLY 500K goal hero for the global top-bar Month (memory #141) with the
-   daily sign-ups vs goal chart and a collapsible monthly history, then the 7-step funnel with a country
-   selector, and the last two complete periods compared. The funnel uses the same step definitions as the Executive
+/* Overview: opens with the MONTHLY 500K goal strip for the global top-bar Month (memory #141), then the
+   7-step funnel with a country selector, the assistant, the last two complete periods compared, and the
+   daily sign-ups vs goal chart with a collapsible monthly history. The funnel uses the same step definitions as the Executive
    campaign funnel (lib/campaignFunnel.js, docs/executive-campaign-funnel.md). Its steps come from
    different sources, so % between steps are indicative, not a tracked person-by-person journey. */
 (function (A) {
   const NOT_SPLIT = 'Not split by country';
+  const lower = (v) => String(v == null ? '' : v).trim().toLowerCase();
+  // Campaign networks of funnel step 2, by the UTM of a GA4 landing session. Any other session is organic or another source.
+  const CAMPAIGNS = [
+    { label: 'Meta', match: (r) => A.channels.isMetaPaid(r) },
+    { label: 'Google Ads', match: (r) => lower(r.source) === 'google' && lower(r.medium) === 'cpc' },
+    { label: 'LinkedIn', match: (r) => lower(r.source) === 'linkedin' },
+  ];
+  // Origin of the other landing sessions (organic and other sources), first match wins.
+  const ORIGINS = [
+    { label: 'Email', match: (r) => lower(r.medium) === 'email' },
+    { label: 'Instagram and Facebook, organic', match: (r) => /^(instagram|facebook|ig|fb)$/.test(lower(r.source)) },
+    { label: 'Referral', match: (r) => lower(r.medium) === 'referral' },
+    { label: 'No UTM or direct', match: (r) => ['', '(not set)', '(none)'].includes(lower(r.medium)) },
+    { label: 'Other', match: () => true },
+  ];
   // Monthly 500K chart (memory #141): one bar per month since launch, height = % of that month's goal.
   // Same numbers as D.goalAccounts, so Overview and Executive always agree. A click (or Enter/Space)
   // on a bar sets the global Month; call A.bindGoalMonthChart(el) after render.
@@ -96,62 +111,89 @@
     const fit = !!opts.fit && p.status === 'loaded';
     // opts.focus = { from, to }: the dates typed in From/To. Those days stay solid and the rest of the month dims.
     const focus = opts.focus && p.dates.some((d) => d >= opts.focus.from && d <= opts.focus.to) ? opts.focus : null;
-    const chart = C.goalProgress({ dates: p.dates, values: p.values, goal: p.goal, pace: p.pace, goalLine: true, fit, focus, label: `Sign-ups vs goal · ${U.monthName(month)}`, unit: 'sign-ups' });
+    // opts.compact (Overview): no right % axis or repeated line, and a short note.
+    const chart = C.goalProgress({ dates: p.dates, values: p.values, goal: p.goal, pace: p.pace, goalLine: true, fit, focus, label: `Sign-ups vs goal · ${U.monthName(month)}`, unit: 'sign-ups', pctAxis: !opts.compact });
     const through = p.to ? `Through ${U.dshort(p.to)}. ` : '';
     const fitNote = fit ? ' Scaled to the actual: the required pace line leaves the top of the chart and the goal is off the scale.' : '';
     const focusNote = focus ? ` Highlighted: ${U.win(focus.from, focus.to)}, the dates in From/To; the other days of the month are dimmed.` : '';
+    if (opts.compact) return `${head}${chart}<p class="card-note">${U.esc(through)}${fit ? 'The goal is far above the actual, so the chart is scaled to the actual; Full goal shows the goal and the required pace.' : 'Dashed line: required pace = goal × day ÷ days in month.'}${U.esc(focusNote)}</p>`;
     return `${head}${chart}<p class="card-note">${U.esc(through)}Bars: cumulative External accounts created this month (first account_created or $identify, internal always excluded). Dashed line: required pace = goal × day ÷ days in month. Days without data yet are empty.${U.esc(fitNote)}${U.esc(focusNote)}</p>`;
   };
 
-  // 500K goal hero for the global Month: Accounts created vs goal, LATAM share and pace (D.goalAccounts /
-  // D.goalDaily, the same numbers as Executive), the daily pace chart and a collapsible monthly history.
-  function goalCard() {
-    const U = A.ui, D = A.D, S = A.S;
-    const month = S.goalMonth, mName = U.monthName(month);
-    const g = D.goalAccounts(month);
-    const p = D.goalDaily(month);
-    const loaded = g.status === 'loaded';
-    const ratio = loaded && g.goal ? g.value / g.goal : null;
-    const width = ratio == null ? 0 : Math.min(100, Math.max(0, ratio * 100));
-    const span = g.to ? U.win(g.from, g.to) : 'no covered day yet';
-    const nums = loaded
-      ? `<span class="acct-hero-actual">${U.fmt(g.value)}</span>${g.goal ? `<span class="acct-hero-goal">of ${U.fmt(g.goal)}</span>` : ''}`
-      : '<span class="acct-hero-actual"><span class="kpi-awaiting">Pending</span></span>';
-    const foot = !loaded ? `<span>${U.esc(g.reason || 'Coverage unavailable.')}</span>`
-      : g.goal ? `<span><b>${U.esc(U.pct(ratio, 1))}</b> of the ${U.esc(mName)} goal</span><span>${U.esc(span)}</span><span>${U.esc(A.goalSourceText(g))}</span>` : '<span>No monthly goal saved in Targets.</span>';
-    const cumOk = loaded && g.cumulative != null;
-    const cumBlock = `<div class="acct-hero-cum"><span class="acct-hero-label">Cumulative since launch</span><div class="acct-hero-nums">${cumOk ? `<span class="acct-hero-actual">${U.fmt(g.cumulative)}</span>` : '<span class="acct-hero-actual"><span class="kpi-awaiting">Pending</span></span>'}</div><small class="acct-hero-hint">${cumOk ? `of which LATAM: ${U.fmt(g.cumulativeLatam)} (${U.esc(U.pct(g.cumulative ? g.cumulativeLatam / g.cumulative : 0, 1))}) · ${U.esc(U.win(g.cumulativeFrom, g.to))}` : 'Needs account coverage for every month since launch; not zero.'}</small></div>`;
-    // Accounts created for the top-bar Group by period, always inside the selected Month's dates
-    // (memory #141 population: External first account_created or $identify, all hosts, internal always excluded).
-    // Ends at To when To is in the Month (same window as the 7-step funnel), else at the Month's last day.
-    // Dates typed in From/To win: the block then counts exactly From -> To (the same window and number as
-    // step 5 of the 7-step funnel) and leads the card; the Month total moves to second place.
+  // The Overview window for the accounts of the selected period, always inside the selected Month (memory #141
+  // population: External first account_created or $identify, all hosts, internal always excluded). Group by sets
+  // it, ending at To when To is in the Month (same window as the 7-step funnel), else at the Month's last day.
+  // Dates typed in From/To win: exactly From -> To, the same window and number as step 5 of the funnel.
+  function periodWindow(month) {
+    const D = A.D, S = A.S;
     const ow = A.overviewWindow();
     const byRange = ow.mode === 'range';
     const mr = A.monthRange(month);
     const pTo = S.to >= mr.from && S.to <= mr.to ? S.to : mr.to;
     const pFrom = S.from >= mr.from && S.from <= pTo ? S.from : mr.from;
-    const pw = byRange ? ow : A.grainWindow(D.grain(), pFrom, pTo);
+    return { byRange, pw: byRange ? ow : A.grainWindow(D.grain(), pFrom, pTo) };
+  }
+
+  // The Month at a glance in one strip (the same numbers as Executive: D.goalAccounts / D.goalDaily): accounts
+  // created this month, the selected period (it leads when dates are typed in From/To), cumulative since launch,
+  // the change versus the same days of the previous month, and the goal with its pace. The daily chart and the
+  // monthly history sit in their own card further down, so the funnel shows on the first screen.
+  function statusCard() {
+    const U = A.ui, D = A.D, S = A.S, C = A.charts;
+    const month = S.goalMonth, mName = U.monthName(month);
+    const g = D.goalAccounts(month);
+    const p = D.goalDaily(month);
+    const loaded = g.status === 'loaded';
+    const pending = '<span class="kpi-awaiting">Pending</span>';
+    const num = (v) => `<b class="ov-stat-num">${U.fmt(v)}</b>`;
+    const share = (part, whole) => U.esc(U.pct(whole ? part / whole : 0, 1));
+    const { byRange, pw } = periodWindow(month);
     const pOk = D.covered('posthog', 'account_coverage', pw.from, pw.to);
     const pVal = pOk ? D.sum('posthog', 'ph_accounts', (r) => r.dim === 'account_type' && r.dim_value !== 'Internal', pw.from, pw.to) : null;
     const pMarkets = new Set(Object.keys((S.data && S.data.goalPlan && S.data.goalPlan.countries) || {}));
     const pLatam = pOk ? D.sum('posthog', 'ph_accounts_geo', (r) => r.dim === 'country' && pMarkets.has(r.dim_value), pw.from, pw.to) : null;
-    const periodBlock = `<div class="acct-hero-period"><span class="acct-hero-label">${byRange ? `Selected dates · Accounts created · ${U.esc(U.win(pw.from, pw.to))}` : `Selected period · ${U.esc(D.grainName())}`}</span><div class="acct-hero-nums">${pOk ? `<span class="acct-hero-actual">${U.fmt(pVal)}</span>` : '<span class="acct-hero-actual"><span class="kpi-awaiting">Pending</span></span>'}</div><small class="acct-hero-hint">${pOk ? `of which LATAM: ${U.fmt(pLatam)} (${U.esc(U.pct(pVal ? pLatam / pVal : 0, 1))}) · ${byRange ? 'follows From/To at the top' : `${U.esc(U.win(pw.from, pw.to))} · follows Group by`}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`}</small></div>`;
+    const cumOk = loaded && g.cumulative != null;
     const paceOk = p.status === 'loaded' && p.goal > 0;
-    const paceVal = paceOk
-      ? `<span class="gp-status gp-${p.ahead ? 'ahead' : 'behind'}">${U.icon(p.ahead ? 'arrow-trend-up' : 'arrow-trend-down')} ${p.ahead ? 'Ahead' : 'Behind'} · ${p.ahead ? '+' : '−'}${U.fmt(Math.round(Math.abs(p.delta)))}</span>`
-      : '<span class="text-muted">Pending</span>';
+    // Cumulative accounts per day of the Month, drawn small beside the month total.
+    const vals = p.status === 'loaded' ? (p.values || []).map((v) => (v == null ? null : Number(v) || 0)) : [];
+    const top = Math.max(1, ...vals.filter((v) => v != null));
+    const spark = vals.some((v) => v > 0)
+      ? `<svg class="ov-spark" viewBox="0 0 ${vals.length * 4} 28" preserveAspectRatio="none" aria-hidden="true">${vals.map((v, j) => (v > 0 ? `<rect x="${j * 4 + 0.5}" y="${(28 - (v / top) * 28).toFixed(1)}" width="3" height="${((v / top) * 28).toFixed(1)}"/>` : '')).join('')}</svg>`
+      : '';
+    const cell = (cls, label, value, hint) => `<div class="ov-stat ${cls}"><span class="ov-stat-label">${label}</span><div class="ov-stat-value">${value}</div><small class="ov-stat-hint">${hint}</small></div>`;
+    const monthCell = cell('ov-stat-month', `This month · ${U.esc(mName)}`,
+      loaded ? `${num(g.value)}<span class="ov-stat-unit">accounts created</span>${spark}` : pending,
+      loaded ? `of which LATAM: ${U.fmt(g.latam)} (${U.esc(U.pct(g.latamShare || 0, 1))})` : U.esc(g.reason || 'Coverage unavailable.'));
+    const periodCell = cell('ov-stat-period', byRange ? 'Selected dates · Accounts created' : `Selected period · ${U.esc(D.grainName())}`,
+      pOk ? num(pVal) : pending,
+      pOk ? `of which LATAM: ${U.fmt(pLatam)} (${share(pLatam, pVal)}) · ${U.esc(U.win(pw.from, pw.to))}${byRange ? ' · follows From/To at the top' : ''}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`);
+    const cumCell = cell('ov-stat-cum', 'Cumulative since launch',
+      cumOk ? num(g.cumulative) : pending,
+      cumOk ? `of which LATAM: ${U.fmt(g.cumulativeLatam)} (${share(g.cumulativeLatam, g.cumulative)}) · ${U.esc(U.win(g.cumulativeFrom, g.to))}` : 'Needs account coverage for every month since launch; not zero.');
+    const prevCell = cell('ov-stat-prev', 'vs previous month', loaded ? A.goalPrevHtml(g) : '–', U.esc(A.goalPrevHint(g)));
+    const paceTip = paceOk ? `Versus the minimum to date: ${U.fmt(Math.ceil(p.required))} (goal × day ÷ days in month)` : '';
+    const pace = paceOk ? ` <span class="gp-status gp-${p.ahead ? 'ahead' : 'behind'}" title="${U.esc(paceTip)}">${U.icon(p.ahead ? 'arrow-trend-up' : 'arrow-trend-down')} ${p.ahead ? 'Ahead' : 'Behind'} · ${p.ahead ? '+' : '−'}${U.fmt(Math.round(Math.abs(p.delta)))}<span class="sr-only"> ${U.esc(paceTip)}</span></span>` : '';
+    const goalCell = cell('ov-stat-goal', 'Monthly goal',
+      g.goal ? `<b class="ov-stat-num is-goal">${U.fmt(g.goal)}</b>${loaded ? pace : ''}` : '–',
+      !g.goal ? 'No monthly goal saved in Targets.' : `${loaded ? `${U.esc(C.sharePct(g.value / g.goal))} reached · ` : ''}${U.esc(A.goalSourceText(g))}`);
+    const def = 'Monthly · External accounts created, sign-ups once per person (first account_created or $identify, all hosts, all countries) · internal accounts always excluded · America/Bogota';
+    const cells = byRange ? [periodCell, monthCell, cumCell, prevCell, goalCell] : [monthCell, periodCell, cumCell, prevCell, goalCell];
+    return `<section class="card ov-status" aria-label="${U.esc(`LATAM 500K goal · ${mName}`)}"><div class="ov-status-head"><span class="ov-status-title">LATAM 500K goal · ${U.esc(mName)}<span class="ov-status-def" title="${U.esc(def)}">${U.icon('circle-info')}<span class="sr-only">${U.esc(def)}</span></span></span>`
+      + `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button></div><div class="ov-status-row${byRange ? ' is-range' : ''}">${cells.join('')}</div></section>`;
+  }
+
+  // Sign-ups vs the goal day by day for the global Month (D.goalDaily) and the collapsible monthly history.
+  function trendCard() {
+    const U = A.ui, D = A.D, S = A.S;
+    const month = S.goalMonth, mName = U.monthName(month);
+    const p = D.goalDaily(month);
+    const { byRange, pw } = periodWindow(month);
+    const paceOk = p.status === 'loaded' && p.goal > 0;
     // Far below the goal (under 20% of the minimum to date) the full-goal scale flattens the bars, so the
     // chart opens scaled to the actual; the toggle shows the full goal.
     const canFit = paceOk && p.required > 0 && p.value < p.required * 0.2;
     const fit = canFit && !S.ovPaceFull;
     const scaleToggle = canFit ? `<div class="seg" role="group" aria-label="Chart scale"><button type="button" class="btn btn-ghost btn-sm" data-ov-scale="fit" aria-pressed="${fit}">Fit to actual</button><button type="button" class="btn btn-ghost btn-sm" data-ov-scale="full" aria-pressed="${!fit}">Full goal</button></div>` : '';
-    const side = [
-      ['Of which LATAM', loaded ? `${U.fmt(g.latam)} <small class="acct-stat-share">· ${U.esc(U.pct(g.latamShare || 0, 1))}</small>` : '–', 'The 11 plan countries'],
-      ['Minimum to date', paceOk ? U.fmt(Math.ceil(p.required)) : '–', 'Goal × day ÷ days in month'],
-      ['Pace', paceVal, 'Versus the minimum to date'],
-      ['vs previous month', loaded ? A.goalPrevHtml(g) : '–', A.goalPrevHint(g)],
-    ].map(([dt, dd, hint]) => `<div class="acct-stat"><dt>${U.esc(dt)}</dt><dd>${dd}</dd><dd class="acct-hero-hint">${U.esc(hint)}</dd></div>`).join('');
     const rows = A.months().map((m) => ({ ...m, g: D.goalAccounts(m.id) }));
     const bar = (r) => {
       if (r.g.status !== 'loaded' || !r.g.goal) return '<span class="text-muted">–</span>';
@@ -165,12 +207,11 @@
       { t: '% of goal', f: bar },
     ], rows);
     const historyPanel = `<details class="goal-panel ov-history" id="ov-history"${S.ovHistoryOpen ? ' open' : ''}><summary><span><b>Monthly history</b><small>% of the monthly goal and accounts created per month since launch · click a bar to switch the Month</small></span><span class="goal-summary">Details ${U.icon('chevron-down')}</span></summary><div class="goal-body"><h4 class="cf-sub">% of the monthly goal by month</h4>${A.goalMonthChart(month)}<h4 class="cf-sub">Accounts created by month</h4>${history}</div></details>`;
-    const progress = `<div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(width)}" aria-label="${U.esc(mName)} percent of goal"><i style="width:${width.toFixed(1)}%"></i></div>`;
     return U.card({
-      cls: 'acct-hero-card', title: `LATAM 500K goal · ${mName}`,
-      sub: 'Monthly · External accounts created, sign-ups once per person (first account_created or $identify, all hosts, all countries) · internal accounts always excluded · America/Bogota',
-      right: `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button>`,
-      body: `<div class="acct-hero"><div class="acct-hero-main"><div class="acct-hero-top${byRange ? ' is-range' : ''}"><div class="acct-hero-now"><span class="acct-hero-label">This month · Accounts created · ${U.esc(mName)}</span><div class="acct-hero-nums">${nums}</div></div>${periodBlock}${cumBlock}</div>${progress}<div class="acct-hero-foot">${foot}</div></div><dl class="acct-hero-side">${side}</dl><div class="acct-hero-trend"><div class="acct-hero-trend-head"><h4 class="cf-sub">Sign-ups vs goal · ${U.esc(mName)}</h4>${scaleToggle}</div>${A.goalPaceChart(month, { head: false, fit, focus: byRange ? { from: pw.from, to: pw.to } : null })}</div></div>${historyPanel}`,
+      cls: 'ov-trend-card', title: `Sign-ups vs goal · ${mName}`,
+      sub: 'Cumulative External accounts created each day of the Month · internal accounts always excluded · America/Bogota',
+      right: scaleToggle,
+      body: A.goalPaceChart(month, { head: false, fit, compact: true, focus: byRange ? { from: pw.from, to: pw.to } : null }) + historyPanel,
     });
   }
 
@@ -196,47 +237,64 @@
     const split = (name, src) => ({ name, src, n: null, note: NOT_SPLIT });
     const add = (parts) => parts.reduce((s, v) => s + (Number(v) || 0), 0);
     const steps = [];
-    // 1. Impressions: Meta Ads + Google Ads + the organic LinkedIn company page (no LinkedIn Ads, memory #151).
+    // 1. Impressions: Meta Ads + Google Ads + LinkedIn Ads + the organic LinkedIn company page.
     // LinkedIn page statistics have no country, so a country view counts the ads only.
     const impMetric = all ? 'ad_impressions' : 'ad_impressions_geo';
     // A platform counts only when it has at least one reported day inside the window. When none has,
     // the step is Pending (daily sync limit reached), never 0: the current day is not reported yet.
     const reported = (src, metric, f) => D.M().some((r) => r.source === src && r.metric === metric && r.date >= from && r.date <= to && (!f || f(r)));
     const pendingNote = () => 'Pending · daily sync limit reached';
-    const impNets = ['meta', 'google_ads'].filter((k) => D.has(k, impMetric));
+    // LinkedIn Ads (sponsored and boosted posts), source linkedin_ads: the Advertising API sync or the CSV import.
+    const impNets = ['meta', 'google_ads', 'linkedin_ads'].filter((k) => D.has(k, impMetric));
     const liOn = all && D.has('linkedin', 'post_impressions');
     const liImp = liOn ? D.sum('linkedin', 'post_impressions', null, from, to) : null;
-    const impSrc = all ? 'Meta Ads · Google Ads · LinkedIn page' : 'Meta Ads · Google Ads';
+    const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}LinkedIn page` : 'Meta Ads · Google Ads';
     const impReported = impNets.some((k) => reported(k, impMetric, all ? null : inCountry)) || (liOn && reported('linkedin', 'post_impressions'));
     if ((impNets.length || liOn) && impReported) steps.push({ name: 'Impressions', src: impSrc, n: add([...impNets.map((k) => D.sum(k, impMetric, all ? null : inCountry, from, to)), liImp]) });
     else if (impNets.length || liOn) steps.push({ name: 'Impressions', src: impSrc, n: null, note: pendingNote([...impNets.map((k) => [k, impMetric]), ...(liOn ? [['linkedin', 'post_impressions']] : [])]) });
     else steps.push(all ? { name: 'Impressions', src: impSrc, n: null, note: 'No ad platform has reported' } : split('Impressions', impSrc));
     steps[0].group = all ? 'Ads and LinkedIn page' : 'Ads';
-    // 2. Clicks: Meta outbound + Google Ads clicks + clicks on the LinkedIn company page posts (decided
-    // 2026-11-17). LinkedIn reports every click on a post, not only clicks to the landing. Never split by country.
-    if (!all) steps.push(split('Clicks to the landing', 'Meta outbound · Google Ads clicks · LinkedIn page clicks'));
-    else {
-      const clickPairs = [['meta', 'ad_outbound_clicks'], ['google_ads', 'ad_clicks'], ['linkedin', 'post_clicks']].filter(([s, k]) => D.has(s, k));
-      const parts = clickPairs.map(([s, k]) => D.sum(s, k, null, from, to));
-      const clicksReported = clickPairs.some(([s, k]) => reported(s, k));
-      const clickNote = parts.length && !clicksReported ? pendingNote(clickPairs) : 'No outbound clicks reported';
-      steps.push({ name: 'Clicks to the landing', src: 'Meta outbound · Google Ads clicks · LinkedIn page clicks', n: parts.length && clicksReported ? add(parts) : null, note: clickNote });
-    }
-    // 3. Landing sessions (GA4, go.think4ever.com only)
+    // With the Advertising API synced (ads_coverage), a day without rows is a day without delivery, not a missing load.
+    steps[0].liAdsMissing = all && !reported('linkedin_ads', 'ad_impressions') && !D.covered('linkedin_ads', 'ads_coverage', from, to);
+    // 2. Clicks to the landing (decided 2026-11-25): GA4 go.think4ever.com sessions whose UTM belongs to a campaign
+    // network, test UTMs left out. Platform clicks stay in the channel table only: Meta reports about 5 outbound
+    // clicks per session. Never split by country.
+    const visitsSrc = 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn';
+    const utmAll = all ? landingUtmRows(from, to) : null;
+    const utm = utmAll ? utmAll.filter((r) => !A.channels.isTest(r)) : null;
+    const byChannel = utm ? CAMPAIGNS.map((c) => ({ label: c.label, n: add(utm.filter(c.match).map((r) => r.sessions)) })) : null;
+    const visits = byChannel ? add(byChannel.map((c) => c.n)) : null;
+    const utmTotal = utm ? add(utm.map((r) => r.sessions)) : 0;
+    const testSessions = utmAll ? add(utmAll.map((r) => r.sessions)) - utmTotal : 0;
+    // Visits with the UTM of a channel that reported no impressions in these dates come from links of past ads or
+    // posts, so step 1 does not hold them: the step % uses only the visits of these dates (pctN), and the share
+    // from past ads is shown beside it.
+    const orphans = utm ? channelRows(from, to).filter((c) => c.noImpressions) : [];
+    const pastVisits = add(orphans.map((c) => c.sessions));
+    const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((c) => c.name), unit: 'visits', base: 'impressions' } : null;
+    if (!all) steps.push(split('Clicks to the landing', visitsSrc));
+    else steps.push({ name: 'Clicks to the landing', src: visitsSrc, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing UTM report does not cover these dates; not zero' });
+    // 3. Landing sessions (GA4, go.think4ever.com only), test visits left out when the UTM report covers the window.
     // Bars restart here: impressions are ~100x larger than every on-site step, so one scale would
     // flatten steps 4 to 7.
-    const onSite = { group: 'On the site · bars restart at landing sessions', rescale: true, why: 'organic, direct and email land too', over: 'landing sessions come from every source (organic, direct, emails), not only from ad clicks' };
+    // Step 2 is part of Landing sessions, so step 3 shows the split by origin instead of a % or a target
+    // (separate); Started sign-up still compares with it. The split comes from the same UTM rows as step 2.
+    const fromCampaigns = utmTotal ? Math.round((visits / utmTotal) * 100) : null;
+    const origin = fromCampaigns == null ? 'Every source: campaigns, organic, direct and email' : `${fromCampaigns}% from campaigns · ${100 - fromCampaigns}% organic and other sources`;
+    const onSite = { group: 'On the site · bars restart at landing sessions', rescale: true, separate: true, bridge: origin, organic: utm ? utm.filter((r) => !CAMPAIGNS.some((c) => c.match(r))) : null, over: 'landing sessions come from every source (organic, direct, emails), not only from campaigns' };
     steps.push(D.has('ga4', 'ga_exec_geo_sessions')
-      ? { name: 'Landing sessions', src: 'GA4 · go.think4ever.com', n: D.sum('ga4', 'ga_exec_geo_sessions', all ? null : inCountry, from, to), ...onSite }
+      ? { name: 'Landing sessions', src: 'GA4 · go.think4ever.com', n: Math.max(0, D.sum('ga4', 'ga_exec_geo_sessions', all ? null : inCountry, from, to) - testSessions), ...onSite }
       : { name: 'Landing sessions', src: 'GA4 · go.think4ever.com', n: null, note: 'GA4 go-host sessions not synced', ...onSite });
-    // 4. Started sign-up (PostHog): people whose first registration_started, account_created or $identify falls in the
-    // window, internal excluded. Every account created started, so step 5 is always part of step 4. The landing signs
-    // up without a HubSpot form, so HubSpot form submissions are a separate path, under the funnel and in the channel table.
+    // 4. Started sign-up (PostHog, like Accounts created): people whose first registration_started, account_created or
+    // $identify falls in the window, internal excluded. registration_started fires only on the portal's sign-up page;
+    // the landing signs people up on its own page (Google button or email code) with no start event in PostHog, so for
+    // them starting and creating the account are one moment and this step stays close to step 5 by design. The landing
+    // starts measured in GA4 (landingStarts) are a reference for the note under the funnel, never part of the step %.
     const notInternal = (r) => r.dim === 'account_type' && r.dim_value !== 'Internal';
     const startsReady = D.covered('posthog', 'signup_start_coverage', from, to);
     if (!all) steps.push(split('Started sign-up', 'PostHog · registration started or account created'));
     else steps.push({ name: 'Started sign-up', src: 'PostHog · registration started or account created · External', n: startsReady ? D.sum('posthog', 'ph_signup_starts', notInternal, from, to) : null,
-      withReg: startsReady ? D.sum('posthog', 'ph_signup_starts_reg', notInternal, from, to) : null, note: 'Sign-up coverage unavailable; not zero' });
+      withReg: startsReady ? D.sum('posthog', 'ph_signup_starts_reg', notInternal, from, to) : null, landingStarts: landingStarts(from, to), note: 'Sign-up coverage unavailable; not zero' });
     // 5. Accounts created (memory #134: External first account_created or $identify, all hosts, internal excluded)
     const covered = D.covered('posthog', 'account_coverage', from, to);
     const accounts = !covered ? null : all
@@ -257,9 +315,19 @@
       why: 'older accounts build too, some several', over: 'counts every project created in these dates, also by accounts created earlier, and an account can create several' });
     for (const st of steps) {
       const t = STEP_TARGETS[st.name];
-      if (t) Object.assign(st, { target: t.pct, targetMax: t.max, targetAtLeast: !!t.atLeast, targetBasis: t.basis });
+      if (t && !st.separate) Object.assign(st, { target: t.pct, targetMax: t.max, targetAtLeast: !!t.atLeast, targetBasis: t.basis });
     }
     return steps;
+  }
+  // People who started signing up on the landing (GA4 go.think4ever.com: Google button or email form, connectors.js
+  // LANDING_SIGNUP_START_EVENTS), people per day, test UTMs left out. Counted from the first day with a start (since),
+  // so `from` says where the count begins. null when the GA4 report is not synced or starts after the window.
+  function landingStarts(from, to) {
+    const D = A.D, cov = D.covered('ga4', 'landing_signup_start', from, to);
+    if (!cov || !cov.since || cov.since > to) return null;
+    const start = from < cov.since ? cov.since : from;
+    const utmOf = (r) => { const [source, medium, campaign] = String(r.dim_value || '').split('|'); return { source, medium, campaign }; };
+    return { n: D.sum('ga4', 'ga_signup_start_users', (r) => !A.channels.isTest(utmOf(r)), start, to), from: start };
   }
   // Unique portal accounts with at least one signed_in day in the window (product usage rows, America/Bogota days).
   function uniqueLogins(from, to) {
@@ -297,7 +365,11 @@
         return {
           step: s.name, source: s.src, value: s.n == null ? null : Number(s.n), counts: s.aside ? (s.em === 'people' ? 'people' : 'events') : undefined, note: s.n == null ? s.note : undefined,
           with_registration_started: s.withReg != null ? s.withReg : undefined,
-          pct_of_previous: base && base.n > 0 && s.n != null ? s.n / base.n : null, previous_step: base ? base.name : undefined,
+          landing_sign_up_starts_ga4: s.landingStarts ? s.landingStarts.n : undefined,
+          pct_of_previous: base && base.n > 0 && s.n != null ? (s.pctN != null ? s.pctN : s.n) / base.n : null, previous_step: base ? base.name : undefined,
+          visits_of_these_dates: s.past ? s.past.current : undefined,
+          visits_from_past_ads: s.past ? s.past.visits : undefined,
+          share_from_past_ads: s.past ? s.past.share : undefined,
           above_previous_because: base && base.n != null && s.n != null && s.n > base.n ? s.over : undefined,
           target_pct_of_previous: s.target != null ? s.target : undefined,
           target_max_pct_of_previous: s.targetMax != null ? s.targetMax : undefined,
@@ -305,38 +377,89 @@
         };
       }),
       weakest_step: weak > 0 ? { from: steps[C.prevStep(steps, weak)].name, to: steps[weak].name, continue: steps[weak].n / steps[C.prevStep(steps, weak)].n } : null,
-      channels: all ? channelRows(w.from, w.to).map((r) => ({ channel: r.name, impressions: r.impressions, clicks: r.clicks, clicks_kind: r.kind, impressions_to_clicks: r.ctr, organic: !!r.organic })) : [],
+      channels: all ? channelRows(w.from, w.to).map((r) => ({ channel: r.name, impressions: r.impressions, clicks: r.clicks, clicks_kind: r.kind, impressions_to_clicks: r.ctr, organic: !!r.organic, sessions_from_its_utm: r.sessions,
+        visits_without_impressions: r.noImpressions || undefined, utm_content: r.noImpressions ? r.pieces.map(([content, sessions]) => ({ content, sessions })) : undefined })) : [],
       forms: all ? formRows(w.from, w.to).map(([form, n]) => ({ form, submissions: n })) : [],
       by_channel: byChannel ? byChannel.rows.map((r) => ({ channel: r.label, group: r.group, platform: r.platform, builders: r.builders, accounts: r.accounts, forms: r.forms })) : null,
+      click_split: (() => {
+        const cs = all ? clickSplitData(w.from, w.to) : null;
+        if (!cs) return null;
+        const pick = (r) => ({ network: r.name || (r.networks || []).join(' + '), all_clicks: r.all_clicks == null ? null : r.all_clicks, do_not_open_page: r.no_page == null ? null : r.no_page, open_page: r.open_page, landing_sessions: r.sessions, lost_after_click: r.lost_after_click, click_to_session: r.click_to_session });
+        return {
+          step2: cs.step2,
+          networks: cs.networks.filter((r) => r.status === 'loaded').map((r) => ({ ...pick(r), devices: (r.devices || []).map((d) => ({ device: d.device, open_page: d.open_page, landing_sessions: d.sessions, lost_after_click: d.lost_after_click, click_to_session: d.click_to_session })) })),
+          sessions_without_ad_data: cs.networks.filter((r) => r.sessions_without_ad_data).map((r) => ({ network: r.name, landing_sessions: r.sessions_without_ad_data })),
+          paired_total: cs.total ? pick(cs.total) : null,
+        };
+      })(),
     };
   };
   // Step 1 → 2 per channel, from the same metrics and window as the funnel: the rows add up to steps 1 and 2.
-  // LinkedIn is the organic company page (no LinkedIn Ads); its clicks are every click on a post.
+  // LinkedIn Ads (Advertising API or CSV) and the organic company page, whose clicks are every click on a post.
+  // sessions: GA4 go.think4ever.com sessions in the window whose UTM belongs to that channel (the same visits as
+  // step 2), null when the go-host UTM report does not cover the window.
+  // noImpressions: visits but no impression reported in the window, so they came through links of ads or posts
+  // that ran before; pieces names the utm_content behind them.
   function channelRows(from, to) {
-    const D = A.D;
+    const D = A.D, utm = landingUtmRows(from, to);
+    const low = (v) => String(v == null ? '' : v).trim().toLowerCase();
+    // The Advertising API sends clicks on the landing apart from every click; the CSV sends only landing clicks.
+    const liClicks = D.has('linkedin_ads', 'ad_landing_clicks') ? 'ad_landing_clicks' : 'ad_clicks';
     return [
-      { name: 'Meta Ads', imp: ['meta', 'ad_impressions'], clk: ['meta', 'ad_outbound_clicks'], kind: 'outbound clicks' },
-      { name: 'Google Ads', imp: ['google_ads', 'ad_impressions'], clk: ['google_ads', 'ad_clicks'], kind: 'clicks' },
-      { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true },
-    ].filter((c) => D.has(c.imp[0], c.imp[1])).map((c) => {
+      { name: 'Meta Ads', imp: ['meta', 'ad_impressions'], clk: ['meta', 'ad_outbound_clicks'], kind: 'outbound clicks', fromUtm: (r) => A.channels.isMetaPaid(r) },
+      { name: 'Google Ads', imp: ['google_ads', 'ad_impressions'], clk: ['google_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => low(r.source) === 'google' && low(r.medium) === 'cpc' },
+      { name: 'LinkedIn Ads', imp: ['linkedin_ads', 'ad_impressions'], clk: ['linkedin_ads', liClicks], kind: 'landing page clicks', fromUtm: (r) => low(r.source) === 'linkedin' && /^(paid|cpc|ppc)/.test(low(r.medium)) },
+      { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true, fromUtm: (r) => low(r.source) === 'linkedin' && (!D.has('linkedin_ads', 'ad_impressions') || !/^(paid|cpc|ppc)/.test(low(r.medium))) },
+    ].filter((c) => D.has(c.imp[0], c.imp[1])).map(({ fromUtm, ...c }) => {
       const imp = D.sum(c.imp[0], c.imp[1], null, from, to);
       const clicks = D.has(c.clk[0], c.clk[1]) ? D.sum(c.clk[0], c.clk[1], null, from, to) : null;
-      return { ...c, impressions: imp, clicks, ctr: clicks != null && imp ? clicks / imp : null };
+      const mine = utm ? utm.filter(fromUtm) : null;
+      const sessions = mine ? mine.reduce((t, r) => t + (Number(r.sessions) || 0), 0) : null;
+      const byPiece = {};
+      for (const r of mine || []) {
+        const k = String(r.content == null ? '' : r.content).trim();
+        if (k && low(k) !== '(not set)') byPiece[k] = (byPiece[k] || 0) + (Number(r.sessions) || 0);
+      }
+      const pieces = Object.entries(byPiece).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      return { ...c, impressions: imp, clicks, ctr: clicks != null && imp ? clicks / imp : null, sessions, pieces, noImpressions: !(imp > 0) && sessions > 0 };
     });
+  }
+  // GA4 go.think4ever.com sessions by UTM source / medium / campaign (executive_landing_utm, parts _1.._N), or null
+  // when that report is missing or does not cover the whole window.
+  function landingUtmRows(from, to) {
+    const D = A.D;
+    if (!D.covered('ga4', 'executive_landing_utm', from, to)) return null;
+    const head = D.snapIn('ga4', 'executive_landing_utm', from, to);
+    return ((A.S.data && A.S.data.snapshots) || [])
+      .filter((x) => x.source === 'ga4' && /^executive_landing_utm_\d+$/.test(String(x.key || '')) && x.from === head.from && x.to === head.to)
+      .flatMap((x) => x.rows || []).filter((r) => r.date >= from && r.date <= to);
   }
   function channelCtr(from, to) {
     const U = A.ui, rows = channelRows(from, to);
     if (!rows.length) return '';
     const paid = rows.filter((r) => !r.organic);
     const best = Math.max(0, ...paid.map((r) => r.ctr || 0));
+    const orphan = (r) => (r.noImpressions
+      ? `<br><small class="ov-no-imp">No impressions in these dates · visits from links of earlier ${r.organic ? 'posts' : 'ads'}${r.pieces.length ? `: ${U.esc(r.pieces.map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · '))}` : ''}</small>`
+      : '');
     const table = U.table([
-      { t: 'Channel', f: (r) => (r.organic ? `${U.esc(r.name)}<br><small class="text-muted">Organic posts · every click on a post, not only clicks to the landing</small>` : U.esc(r.name)) },
+      { t: 'Channel', f: (r) => `${U.esc(r.name)}${r.organic ? '<br><small class="text-muted">Organic posts · every click on a post, not only clicks to the landing</small>' : ''}${orphan(r)}` },
       { t: 'Impressions', num: 1, f: (r) => U.fmt(r.impressions) },
-      { t: 'Clicks to the landing', num: 1, f: (r) => (r.clicks == null ? '<span class="text-muted">Pending</span>' : `${U.fmt(r.clicks)} <small class="text-muted">${r.kind}</small>`) },
+      { t: 'Platform clicks', num: 1, f: (r) => (r.clicks == null ? '<span class="text-muted">Pending</span>' : `${U.fmt(r.clicks)} <small class="text-muted">${r.kind}</small>`) },
       { t: 'Impressions → clicks', num: 1, f: (r) => (r.ctr == null ? '–' : !r.organic && r.ctr === best && paid.length > 1 && best > 0 ? `<b>${U.pct(r.ctr, 2)}</b>` : U.pct(r.ctr, 2)) },
+      { t: 'Landing visits with its UTM', num: 1, f: (r) => (r.sessions == null ? '<span class="text-muted">Pending</span>' : U.fmt(r.sessions)) },
     ], rows);
-    const note = rows.some((r) => r.organic) ? '<p class="card-note">Steps 1 and 2 add up the three rows. LinkedIn is the organic company page: it reports every click on a post, so its clicks can include clicks that do not open the landing.</p>' : '';
+    const note = rows.some((r) => r.noImpressions)
+      ? '<p class="card-note">Landing visits are the GA4 sessions of step 2 with the channel\'s UTM. A channel with visits and no impressions in these dates sends people through links of ads or posts that ran before (saved, shared or still circulating), so step 1 does not count them.</p>'
+      : '';
     return `<div class="ov-channel-ctr"><h4 class="cf-sub">Impressions → clicks by channel</h4>${table}${note}</div>`;
+  }
+  // Step 2 → 3 by network (public/js/clickSplit.js): clicks that open the page apart from clicks that never request
+  // it, each network paired with its own landing sessions, so the loss after the click is the real one.
+  function clickSplitData(from, to) {
+    if (!A.clickSplit) return null;
+    const out = A.clickSplit.build({ metrics: A.D.M(), snapshots: (A.S.data && A.S.data.snapshots) || [], from, to });
+    return out && out.status === 'loaded' && out.networks.length ? out : null;
   }
   // Steps 4 and 5 by channel (public/js/channels.js, the rule of the Early Builders dashboard): forms from the
   // HubSpot first-touch UTMs of each submission, accounts from the PostHog person first-touch UTMs (classified
@@ -368,61 +491,63 @@
     }
     return Object.entries(byForm).sort((a, b) => b[1] - a[1]);
   }
-  function channelTable(from, to, steps) {
-    const U = A.ui, sp = channelSplit(from, to);
-    const sum = (rs, f) => rs.reduce((t, r) => t + (r[f] || 0), 0);
-    const group = (key, label) => {
-      const rs = sp.rows.filter((r) => r.group === key);
-      return { label, forms: sum(rs, 'forms'), builders: sp.buildersReady ? sum(rs, 'builders') : null, accounts: sp.accountsReady ? sum(rs, 'accounts') : null };
-    };
-    const rows = [group('program', 'Campaigns'), group('general', 'General traffic')];
-    const n = (v) => (v == null ? '<span class="kpi-awaiting">Pending</span>' : U.fmt(v));
-    const table = U.table([
-      { t: '', f: (r) => `<b>${U.esc(r.label)}</b> <small class="text-muted">${U.fmt(r.forms)} form${r.forms === 1 ? '' : 's'}</small>` },
-      { t: 'Builders (verified)', num: 1, f: (r) => `<b>${n(r.builders)}</b>` },
-      { t: 'Accounts created', num: 1, f: (r) => n(r.accounts) },
-    ], rows);
-    const internal = sp.internalBuilders ? ` ${U.fmt(sp.internalBuilders)} internal builder${sp.internalBuilders === 1 ? '' : 's'} left out.` : '';
-    return `<div class="ov-by-channel"><h4 class="cf-sub">Builders · campaigns vs general traffic</h4>${table}<p class="card-note">Campaigns = the Developer Network program links (Gmail ads, LinkedIn paid, Referrals and HubSpot emails, builder links). Builders = verified accounts, as in Early Builders.${U.esc(internal)}${sp.buildersReady ? '' : ' Pending is not zero.'}</p></div>`;
+  // Where the landing sessions came from, opened in place under step 3: the campaign links of step 2 (split into
+  // ads of these dates and earlier ads, or by network), then every other origin with its main sources.
+  function originDetail(steps) {
+    const U = A.ui, visits = steps[1], st = steps[2];
+    if (!st || !st.organic || visits.n == null) return '';
+    const groups = ORIGINS.map((o) => ({ label: o.label, n: 0, sources: {} }));
+    for (const r of st.organic) {
+      const g = groups[ORIGINS.findIndex((o) => o.match(r))];
+      const n = Number(r.sessions) || 0;
+      const k = lower(r.source) && lower(r.source) !== '(not set)' ? String(r.source).trim() : 'no UTM';
+      g.n += n; g.sources[k] = (g.sources[k] || 0) + n;
+    }
+    const others = groups.filter((g) => g.n > 0).sort((x, y) => y.n - x.n);
+    const otherTotal = others.reduce((t, g) => t + g.n, 0);
+    const row = (label, n, cls = '', note = '') => `<li class="fo-row${cls}"><span class="fo-label">${U.esc(label)}${note ? ` <small>${U.esc(note)}</small>` : ''}</span><span class="fo-n">${U.fmt(n)}</span></li>`;
+    const subs = visits.past
+      ? [['Ads of these dates', visits.past.current], ['Earlier ads', visits.past.visits]]
+      : (visits.byChannel || []).filter((c) => c.n > 0).map((c) => [c.label, c.n]);
+    const top = (g) => Object.entries(g.sources).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
+    const list = [
+      row('Campaign links (step 2)', visits.n),
+      ...subs.map(([label, n]) => row(label, n, ' is-sub')),
+      ...others.map((g) => row(g.label, g.n, '', top(g))),
+    ].join('');
+    const sum = `${U.fmt(visits.n)} campaign links · ${U.fmt(otherTotal)} other sources`;
+    return `<details class="funnel-origin" id="ov-origin"${A.S.ovOriginOpen === false ? '' : ' open'}><summary><span class="fo-title">Where they came from</span><span class="fo-sum">${U.esc(sum)}</span>${U.icon('chevron-down')}</summary><ul class="fo-list">${list}</ul></details>`;
   }
-  // One line per step: where the number comes from and what it counts, so a step larger than the one above reads as expected.
-  function howMeasured() {
-    const U = A.ui;
-    const items = [
-      ['Impressions', 'Meta Ads and Google Ads, plus the posts of the LinkedIn company page (organic). Ads are campaign traffic; the LinkedIn page is general.'],
-      ['Clicks to the landing', 'Meta outbound clicks, Google Ads clicks and the clicks on the LinkedIn company page posts. LinkedIn reports every click on a post, so its part can include clicks that do not open the landing.'],
-      ['Landing sessions', 'GA4 sessions on go.think4ever.com from every source: ads, organic, direct and emails.'],
-      ['Started sign-up', 'PostHog, people who typed their email on the landing and asked for the 6-digit code (registration_started), plus people who created the account directly, as one-click sign-up with Google does without that event. Internal excluded. Every account created is part of this step.'],
-      ['Accounts created', 'PostHog, the first account_created or $identify of each person, External only: the visitor entered the code, or signed up in one click with Google.'],
-      ['Logins', 'PostHog, unique people who signed in at least once in these dates, internal excluded. They include accounts created before these dates, so they are shown for reference and are not part of the step %.'],
-      ['Projects created', 'PostHog project_created events in these dates. It can be larger than Accounts created: older accounts create projects too, and one account can create several.'],
-    ];
-    const targets = Object.entries(STEP_TARGETS).map(([t, x]) => `<div><dt>${U.esc(t)} · target ${U.esc(A.charts.targetLabel(x))}</dt><dd>${U.esc(x.basis)}</dd></div>`).join('');
-    return `<details class="collapsible ov-how"><summary>${U.icon('chevron-right', 'fa-solid', 'chev')}How each step is measured</summary><div class="collapsible-body"><dl class="defs">${items.map(([t, d]) => `<div><dt>${U.esc(t)}</dt><dd>${U.esc(d)}</dd></div>`).join('')}</dl><h4 class="cf-sub">Targets per step</h4><dl class="defs">${targets}</dl><p class="card-note">Targets are the % that should continue from the step above. Red is below the target, amber within 20% of it, green on target, grey a step larger than the one above. HubSpot form submissions (the Early Builders program form and other site forms) are not a step: the landing has no HubSpot form. They are listed under the funnel and in the channel table. Each step comes from its own source (ad platforms, GA4, HubSpot, PostHog) and is not the same group of people moving down, so the % between steps is indicative. When a step is larger than the one above, the funnel says why instead of showing more than 100%.</p></div></details>`;
+  // How the sign-up steps are counted, closed under the funnel: why Started sign-up stays close to Accounts created,
+  // what GA4 sees on the landing in the same dates, and the UTC days of PostHog.
+  function signupNote(steps, from) {
+    const U = A.ui, st = steps[3];
+    if (!st || st.n == null) return '';
+    const ls = st.landingStarts;
+    const p = (html) => `<p>${html}</p>`;
+    const body = [
+      p('Started sign-up counts people in PostHog who opened the portal sign-up page or created an account.'),
+      p('The landing signs people up on its own page, with the Google button or an email code, and that sends no start event to PostHog. For those people, starting and creating the account happen at the same moment, so these two steps stay close.'),
+      ls ? p(`On the landing, GA4 counted <b>${U.fmt(ls.n)}</b> people who chose Google or sent the email form${ls.from > from ? ` since ${U.esc(U.dshort(ls.from))}` : ' in these dates'}. It shows interest in signing up and is not part of the funnel %.`) : '',
+      p('PostHog counts days in UTC, so an account created after 7 pm in Bogotá shows on the next day.'),
+    ].join('');
+    return `<details class="ov-note" id="ov-signup-note"><summary><span class="fo-title">How sign-up is counted</span>${U.icon('chevron-down')}</summary><div class="ov-note-body">${body}</div></details>`;
   }
   function funnelCard(from, to) {
-    const U = A.ui, C = A.charts, S = A.S;
+    const U = A.ui, C = A.charts;
     const options = countryOptions();
     const country = pageCountry();
     const steps = funnelSteps(from, to, country);
-    const weak = C.weakest(steps);
-    const st = steps[3];
-    const regLine = st && st.n != null && st.withReg != null ? `<p class="card-note">Started sign-up: ${U.fmt(st.n)} people, ${U.fmt(st.withReg)} of them through the landing code (registration_started) and ${U.fmt(st.n - st.withReg)} who created the account directly (one-click sign-up or a direct link).</p>` : '';
-    const weakLine = weak > 0
-      ? `Biggest leak: ${steps[C.prevStep(steps, weak)].name} → ${steps[weak].name}, ${U.pct(steps[weak].n / steps[C.prevStep(steps, weak)].n, 1)} continue${steps[weak].target != null ? ` against a target of ${C.targetLabel({ pct: steps[weak].target, max: steps[weak].targetMax, atLeast: steps[weak].targetAtLeast })}` : ''}.`
-      : 'The biggest leak appears once two consecutive steps have data.';
-    const forms = country === 'all' ? formRows(from, to) : [];
     const channels = country === 'all' ? channelCtr(from, to) : '';
-    const formTotal = forms.reduce((t, [, n]) => t + n, 0);
-    const formLine = forms.length ? `<p class="card-note ov-forms-by-form">HubSpot form submissions: <b>${U.fmt(formTotal)}</b> (${forms.map(([name, n]) => `${U.esc(name)} ${U.fmt(n)}`).join(' · ')}). A separate path, not a funnel step: the landing signs up with the email and a 6-digit code, without a HubSpot form. Early Builders is the Developer Network program form.</p>` : '';
-    const byChannel = country === 'all' ? channelTable(from, to, steps) : '';
+    const note = country === 'all' ? signupNote(steps, from) : '';
+    if (country === 'all' && steps[2]) steps[2].detail = originDetail(steps);
+    const organic = steps[0].liAdsMissing ? '<p class="card-note">LinkedIn sponsored impressions are not loaded for these dates (CSV import, LinkedIn Ads).</p>' : '';
     const picker = `<label class="field market-select"><span>Country</span><select id="goal-country" aria-label="Select country"><option value="all"${country === 'all' ? ' selected' : ''}>All countries</option>${options.map((name) => `<option value="${U.esc(name)}"${name === country ? ' selected' : ''}>${U.esc(name)}</option>`).join('')}</select></label>`;
-    const note = `<p class="card-note">Accounts created is the same number as the 500K goal (External, internal excluded). Open "How each step is measured" for what each number counts. ${country === 'all' ? '' : `${NOT_SPLIT}: clicks, forms, logins and projects; impressions only when the ad platforms store a country split.`}</p>`;
     return U.card({
       cls: 'chart-card', title: 'Funnel · 7 steps',
       sub: `${U.win(from, to)} · ${country === 'all' ? 'All countries' : U.esc(country)} · % versus the previous step`,
       right: picker,
-      body: C.funnel(steps, 'Funnel from impressions to projects created', { verdicts: true }) + `<p class="card-note"><b>${U.esc(weakLine)}</b></p>${regLine}${howMeasured()}${channels}${formLine}${byChannel}${note}<button class="btn btn-secondary btn-sm" type="button" data-go="executive">Open the Executive funnel</button>`,
+      body: C.funnel(steps, 'Funnel from impressions to projects created', { verdicts: true }) + note + organic + channels,
     });
   }
 
@@ -455,16 +580,20 @@
     const from = win.from, to = win.to;
     const span = from === to ? from : `${from} to ${to}`;
     const links = `<nav class="ov-links" aria-label="Open a detailed view">${[['acquisition', 'Acquisition', 'bullhorn'], ['conversion', 'Conversion', 'filter'], ['product', 'Product usage', 'cubes'], ['executive', 'Executive', 'chart-line']].map(([go, label, icon]) => `<button class="btn btn-ghost btn-sm" type="button" data-go="${go}">${U.icon(icon)} ${U.esc(label)}</button>`).join('')}</nav>`;
-    return U.section('Overview', `Monthly sign-up goal for the Month selected at the top (goal from Targets, else the 500K plan) · America/Bogota`, goalCard(), links)
+    // Order: the Month in one strip, the funnel, what to do, the period comparison, then the daily chart.
+    return U.section('Overview', `Monthly sign-up goal for the Month selected at the top (goal from Targets, else the 500K plan) · America/Bogota`, statusCard(), links)
       + U.section('Funnel', `${span} · ${win.mode === 'range' ? 'From/To at the top' : `${A.D.grainName()} (Group by at the top)`} · seven steps from impression to project · pick a country to focus on one market`, funnelCard(from, to))
+      + U.section('What matters', 'Evidence-based reading of the selected period.', A.assistant.render())
       + periodComparison()
-      + U.section('What matters', 'Evidence-based reading of the selected period.', A.assistant.render());
+      + U.section('Month progress', `Accounts created day by day in ${U.esc(U.monthName(S.goalMonth))} against the monthly goal`, trendCard());
   }
   function mount(el) {
     A.assistant.mount(el);
     A.bindGoalMonthChart(el);
     const hist = el.querySelector('#ov-history');
     if (hist) hist.addEventListener('toggle', () => { A.S.ovHistoryOpen = hist.open; });
+    const origin = el.querySelector('#ov-origin');
+    if (origin) origin.addEventListener('toggle', () => { A.S.ovOriginOpen = origin.open; });
     el.querySelectorAll('[data-ov-scale]').forEach((b) => b.addEventListener('click', () => { A.S.ovPaceFull = b.dataset.ovScale === 'full'; A.render(); }));
 
     const pick = el.querySelector('#goal-country');

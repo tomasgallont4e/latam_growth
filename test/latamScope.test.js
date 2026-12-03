@@ -1,0 +1,49 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { separateRocket, ROCKET_SOURCE } = require('../lib/latamScope');
+const { build } = require('../lib/executive');
+const channels = require('../public/js/channels');
+
+test('Rocket campaigns are their own channel and their own Google Ads source; LATAM rows stay as they are', () => {
+  assert.equal(channels.isRocketCampaign('from-rocket-search-en'), true);
+  assert.equal(channels.isRocketCampaign('From_Rocket_Search_ES'), true);
+  assert.equal(channels.isRocketCampaign('early_builders_co_202611'), false);
+  assert.equal(channels.isRocketCampaign('from-rocketeer'), false);
+  const rows = [
+    { source: 'google_ads', metric: 'ad_spend', date: '2026-12-03', dim: 'campaign', dim_value: 'from-rocket-search-en', value: 40 },
+    { source: 'google_ads', metric: 'ad_spend', date: '2026-12-03', dim: 'campaign', dim_value: 'latam_co_launch', value: 10 },
+    { source: 'google_ads', metric: 'ad_spend_geo', date: '2026-12-03', dim: 'country', dim_value: 'Colombia', value: 5 },
+    { source: 'meta', metric: 'ad_spend', date: '2026-12-03', dim: 'campaign', dim_value: 'from-rocket-search-en', value: 7 },
+  ];
+  const out = separateRocket(rows);
+  assert.deepEqual(out.map((r) => r.source), [ROCKET_SOURCE, 'google_ads', 'google_ads', 'meta']);
+  assert.equal(rows[0].source, 'google_ads', 'the stored rows are not changed');
+});
+
+test('Executive LATAM spend leaves out the worldwide Rocket campaign', async () => {
+  const rows = {
+    metric: [
+      { source: 'posthog', metric: 'ph_exec_accounts', date: '2026-11-02', dim: 'account_type', dim_value: 'External', value: 5 },
+      { source: 'posthog', metric: 'ph_exec_accounts_geo', date: '2026-11-02', dim: 'country', dim_value: 'Colombia', value: 5 },
+      { source: 'ga4', metric: 'ga_exec_geo_sessions', date: '2026-11-02', dim: 'country', dim_value: 'Colombia', value: 335 },
+      { source: 'meta', metric: 'ad_spend', date: '2026-11-02', dim: 'campaign', dim_value: 'Boost', value: 20 },
+      { source: 'meta', metric: 'ad_impressions', date: '2026-11-02', dim: 'campaign', dim_value: 'Boost', value: 1000 },
+      { source: 'google_ads', metric: 'ad_spend', date: '2026-11-02', dim: 'campaign', dim_value: 'early_builders_co_202611', value: 30 },
+      { source: 'google_ads', metric: 'ad_impressions', date: '2026-11-02', dim: 'campaign', dim_value: 'early_builders_co_202611', value: 500 },
+      { source: 'google_ads', metric: 'ad_spend', date: '2026-11-02', dim: 'campaign', dim_value: 'from-rocket-search-en', value: 400 },
+      { source: 'google_ads', metric: 'ad_impressions', date: '2026-11-02', dim: 'campaign', dim_value: 'from-rocket-search-en', value: 9000 },
+    ],
+    event: [],
+    snapshot: [
+      { source: 'posthog', key: 'executive_accounts', from: '2026-10-01', to: '2026-11-30', pulled_at: '2026-11-02T11:00:00.000Z', rows: [{ available: true, country_available: true, external_accounts: 1, country_assigned: 1, country_missing: 0, excluded_host_accounts: 0 }] },
+      { source: 'ga4', key: 'executive_landing', from: '2026-10-01', to: '2026-11-30', pulled_at: '2026-11-02T11:05:00.000Z', rows: [{ available: true, country_available: true, form_start_available: true }] },
+    ],
+    goal_plan: [{ _k: 'latam', countries: {} }],
+    source: [{ _k: 'google_ads', state: 'connected', window: '2026-10-01 to 2026-11-30' }, { _k: 'meta', state: 'connected', window: '2026-10-01 to 2026-11-30' }],
+  };
+  const store = { list: async (kind) => rows[kind] || [], upsert: async () => {} };
+  const data = await build(store, '2026-11', new Date('2026-11-04T17:00:00.000Z'));
+  assert.equal(data.view.channels.google_ads.spend, 30);
+  assert.equal(data.view.channels.google_ads.impressions, 500);
+});

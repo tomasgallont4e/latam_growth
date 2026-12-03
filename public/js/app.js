@@ -10,19 +10,27 @@
   const D = A.D = {};
   const inR = (d, f, t) => d >= f && d <= t;
   D.M = () => (S.data && S.data.metrics) || [];
+  // LinkedIn has two sources since 2026-11-27: linkedin (the page) and linkedin_ads (the Advertising API sync).
+  // The paid views and the UTM platform still call LinkedIn paid "linkedin", so an ad metric (ad_*) asked of
+  // linkedin is read from linkedin_ads; page metrics stay on linkedin. Without this, LinkedIn spend read 0.
+  D.AD_SOURCE = { linkedin: 'linkedin_ads' };
+  const adSrc = (src, metric) => (D.AD_SOURCE[src] && /^ad_/.test(metric) ? D.AD_SOURCE[src] : src);
   D.sum = (src, metric, filter, from = S.from, to = S.to) => {
+    src = adSrc(src, metric);
     let s = 0;
     for (const r of D.M()) if (r.source === src && r.metric === metric && inR(r.date, from, to) && (!filter || filter(r))) s += Number(r.value) || 0;
     return s;
   };
-  D.has = (src, metric) => D.M().some((r) => r.source === src && r.metric === metric);
+  D.has = (src, metric) => { src = adSrc(src, metric); return D.M().some((r) => r.source === src && r.metric === metric); };
   D.byDay = (src, metric, from = S.from, to = S.to, filter) => {
+    src = adSrc(src, metric);
     const out = {};
     for (const d of U.days(from, to)) out[d] = 0;
     for (const r of D.M()) if (r.source === src && r.metric === metric && inR(r.date, from, to) && (!filter || filter(r))) out[r.date] += Number(r.value) || 0;
     return out;
   };
   D.byDim = (src, metric, from = S.from, to = S.to) => {
+    src = adSrc(src, metric);
     const out = {};
     for (const r of D.M()) if (r.source === src && r.metric === metric && inR(r.date, from, to)) out[r.dim_value || 'Total'] = (out[r.dim_value || 'Total'] || 0) + (Number(r.value) || 0);
     return Object.entries(out).sort((a, b) => b[1] - a[1]);
@@ -458,7 +466,7 @@
     return out;
   };
   D.PAID = ['meta', 'linkedin', 'google_ads'];
-  D.anyPaid = () => D.M().some((r) => D.PAID.includes(r.source) && /^ad_/.test(r.metric));
+  D.anyPaid = () => D.M().some((r) => (D.PAID.includes(r.source) || Object.values(D.AD_SOURCE).includes(r.source)) && /^ad_/.test(r.metric));
   D.paidSum = (metric, from = S.from, to = S.to, only) => (only ? [only] : D.PAID).reduce((s, k) => s + D.sum(k, metric, null, from, to), 0);
   D.paidStats = (key, from = S.from, to = S.to) => {
     const value = (metric) => D.has(key, metric) ? D.sum(key, metric, null, from, to) : null;

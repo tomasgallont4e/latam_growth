@@ -180,7 +180,35 @@ function planCredits(contacts = [], today) {
   };
 }
 
-  const api = { summarize, monthlyChurn, creditUsage, planCredits, bogotaYesterday, addDays, ACTIVE_WINDOW, ACTIVATION_DAYS };
+// New accounts that moved to paid: external accounts created from `since` to the cutoff whose
+// first subscription_started falls on or after the account day. Still paying = no cancellation
+// on or after that start. accounts: rows of summarize() plus paid_started, paid_plan, paid_cancelled.
+function paidConversion({ accounts = [], since, cutoff }) {
+  const valid = (d) => DAY.test(String(d || '')) && d >= since && d <= cutoff;
+  const cohort = accounts.filter((a) => !a.internal && valid(a.created));
+  const paid = cohort.filter((a) => valid(a.paid_started) && a.paid_started >= a.created).map((a) => ({
+    plan: String(a.paid_plan || '').trim(),
+    days: diffDays(a.created, a.paid_started),
+    active: !(valid(a.paid_cancelled) && a.paid_cancelled >= a.paid_started),
+  }));
+  const plans = new Map();
+  for (const p of paid) {
+    const r = plans.get(p.plan) || { plan: p.plan, accounts: 0, active: 0 };
+    r.accounts += 1;
+    if (p.active) r.active += 1;
+    plans.set(p.plan, r);
+  }
+  const waits = paid.map((p) => p.days).sort((a, b) => a - b);
+  const mid = Math.floor(waits.length / 2);
+  return {
+    since, cutoff, accounts: cohort.length, paid: paid.length, active: paid.filter((p) => p.active).length,
+    share: cohort.length ? paid.length / cohort.length : null,
+    median_days_to_paid: !waits.length ? null : waits.length % 2 ? waits[mid] : (waits[mid - 1] + waits[mid]) / 2,
+    by_plan: [...plans.values()].sort((a, b) => b.accounts - a.accounts || a.plan.localeCompare(b.plan)),
+  };
+}
+
+  const api = { summarize, monthlyChurn, creditUsage, planCredits, paidConversion, bogotaYesterday, addDays, ACTIVE_WINDOW, ACTIVATION_DAYS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.productUsage = api;
 })(typeof window !== 'undefined' ? window : this);
