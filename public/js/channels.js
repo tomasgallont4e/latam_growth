@@ -10,9 +10,10 @@
 // One difference from project 290, decided on 2026-11-23: the Meta Ads (boosted Instagram posts) land with
 // instagram or facebook / paid_social and their own campaign (launch_latam_202611), so any campaign with that
 // source and a paid medium is its own channel, Meta Ads, instead of Other UTM.
-// Added on 2026-12-02: the Google Search campaign for Rocket.new users lands with google / cpc / from-rocket
-// (from_rocket is accepted too, in case the name is aligned to the UTM convention) and is its own channel,
-// Rocket · Google Search, instead of Other UTM.
+// Added on 2026-12-02: the Google Search campaigns for Rocket.new users land with google / cpc and a campaign
+// that starts with from-rocket (from-rocket-search-en since 2026-12-03, from-rocket-search-es from 2026-12-09;
+// from_rocket is accepted too) and are their own channel, Rocket · Google Search, instead of Other UTM.
+// Fixed on 2026-12-03: the ads carry from-rocket-search-en, so an exact match on from-rocket left them in Other UTM.
 (function (root) {
   const LINKS = [
     { key: 'referral', source: 'equipo', medium: 'referral', campaign: 'developer-network' },
@@ -25,6 +26,8 @@
   const PROGRAM_CAMPAIGN = 'early_builders_co_202611';
   const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta']);
   const META_MEDIUMS = new Set(['paid_social', 'paid-social', 'paid', 'cpc', 'ppc']);
+// Every Rocket campaign (one per language or network): from-rocket, from-rocket-search-en, from_rocket_search_es…
+const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
   // else, 'test' = left out.
   const CHANNELS = [
@@ -33,7 +36,7 @@
     { key: 'linkedin', label: 'LinkedIn paid', rule: 'linkedin / paid_social / early_builders_co_202611', group: 'program', platform: 'LinkedIn Ads' },
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
-    { key: 'rocket', label: 'Rocket · Google Search', rule: 'google / cpc / from-rocket (or from_rocket) · Google Search campaign for Rocket.new users', group: 'general', platform: 'Google Ads' },
+    { key: 'rocket', label: 'Rocket · Google Search', rule: 'google / cpc / campaign starting from-rocket (from-rocket-search-en, from-rocket-search-es) · Google Search campaigns for Rocket.new users', group: 'general', platform: 'Google Ads' },
     { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads or Rocket', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
@@ -69,6 +72,7 @@
     if (isTest({ source, medium, campaign })) return 'test';
     const hit = LINKS.find((l) => l.source === s && l.medium === m && l.campaign === c);
     if (hit) return hit.key;
+  if (s === 'google' && m === 'cpc' && ROCKET_CAMPAIGN.test(c)) return 'rocket';
     if (m === 'email' && DN_EMAIL_SOURCES.has(s)) return 'referral';
     if (m === 'influencer' && c === PROGRAM_CAMPAIGN) return 'influencer';
     if (META_SOURCES.has(s) && META_MEDIUMS.has(m)) return 'meta';
