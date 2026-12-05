@@ -399,6 +399,9 @@
     const parts = ((S.data && S.data.snapshots) || []).filter((x) => x.source === 'ga4' && /^utm_attribution_\d+$/.test(x.key) && x.from === s.from && x.to === s.to);
     return [s, ...parts].flatMap((x) => x.rows || []).filter((r) => inR(r.date, from, to));
   };
+  // Sessions that entered on the Rocket.new landing (/rocket, /rocket/es: channels.isRocketLanding), tests included, or
+  // null without the UTM report. The Rocket tab reads them as its landing; Overview's funnel takes them out of LATAM.
+  D.rocketLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isRocketLanding(r.landing_page)) : null);
   // Coverage row of the paged report ({ rows, parts, truncated }), or null for older loads.
   D.utmCoverage = () => { const s = D.snap('ga4', 'utm_attribution_coverage'); return s && s.rows && s.rows[0] ? s.rows[0] : null; };
   // Non-Internal people by first-touch source / medium / campaign / content, from ph_accounts_utm (accounts
