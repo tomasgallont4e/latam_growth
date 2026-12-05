@@ -14,13 +14,15 @@
 // that starts with from-rocket (from-rocket-search-en since 2026-12-03, from-rocket-search-es from 2026-12-09;
 // from_rocket is accepted too) and are their own channel, Rocket · Google Search, instead of Other UTM.
 // Fixed on 2026-12-03: the ads carry from-rocket-search-en, so an exact match on from-rocket left them in Other UTM.
+// Widened on 2026-12-03 (Research): from-rocket is the campaign every Rocket.new visit arrives with, often with no
+// source or medium (the /rocket landing's Google button carries utm_campaign=from-rocket alone; G2 sends
+// g2 / directory / from-rocket). Any source or medium with a from-rocket campaign is now the Rocket channel, ahead
+// of the email and Meta rules; Acquisition's source / medium / campaign rows still tell Google Search apart.
 (function (root) {
   const LINKS = [
     { key: 'referral', source: 'equipo', medium: 'referral', campaign: 'developer-network' },
     { key: 'gmail', source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611' },
     { key: 'linkedin', source: 'linkedin', medium: 'paid_social', campaign: 'early_builders_co_202611' },
-    { key: 'rocket', source: 'google', medium: 'cpc', campaign: 'from-rocket' },
-    { key: 'rocket', source: 'google', medium: 'cpc', campaign: 'from_rocket' },
   ];
   const DN_EMAIL_SOURCES = new Set(['hs_email', 'hs_automation', 'hubspot']);
   const PROGRAM_CAMPAIGN = 'early_builders_co_202611';
@@ -36,7 +38,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'linkedin', label: 'LinkedIn paid', rule: 'linkedin / paid_social / early_builders_co_202611', group: 'program', platform: 'LinkedIn Ads' },
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
-    { key: 'rocket', label: 'Rocket · Google Search', rule: 'google / cpc / campaign starting from-rocket (from-rocket-search-en, from-rocket-search-es) · Google Search campaigns for Rocket.new users', group: 'general', platform: 'Google Ads' },
+    { key: 'rocket', label: 'Rocket · from-rocket', rule: 'any source / medium with a campaign starting from-rocket (from-rocket, from-rocket-search-en, from-rocket-search-es, from_rocket…) · Rocket.new users: Google Search ads, the /rocket landing, G2', group: 'general', platform: 'Google Ads' },
     { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads or Rocket', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
@@ -59,6 +61,10 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     const s = norm(source), m = norm(medium), c = norm(campaign);
     return TEST_MEDIUMS.includes(m) || [s, c].some((v) => PREFIX_RE.test(v) || PROBE_RE.test(v));
   }
+  // A test piece: utm_content starting qa, test or prueba followed by - or _, or a known probe (prueba-claude-1203,
+  // qa_utm_check_20261202). Read only by the Results by piece tables (decided 2026-12-04); isTest() above still ignores
+  // utm_content, so those visits keep their channel in every other table.
+  function isTestPiece(content) { const v = norm(content); return PREFIX_RE.test(v) || PROBE_RE.test(v); }
   // The same rule as a HogQL condition over three SQL expressions (lower-cased here; '(not set)' never matches).
   function testSql(source, medium, campaign) {
     const low = (x) => `lower(toString(${x}))`;
@@ -68,13 +74,16 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
 
   // Rocket.new campaigns run worldwide, outside the LATAM program (also used by lib/latamScope.js on the server).
   function isRocketCampaign(campaign) { return ROCKET_CAMPAIGN.test(norm(campaign)); }
+  // The Rocket.new landing, go.think4ever.com/rocket and /rocket/es (GA4 entry page, query string ignored). Its sessions
+  // are the Rocket tab's landing and stay out of the LATAM landing in Overview's funnel (decided 2026-12-03).
+  function isRocketLanding(page) { return /^\/rocket(\/es)?\/?$/i.test(String(page == null ? '' : page).trim().split('?')[0]); }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
     if (isTest({ source, medium, campaign })) return 'test';
     const hit = LINKS.find((l) => l.source === s && l.medium === m && l.campaign === c);
     if (hit) return hit.key;
-  if (s === 'google' && m === 'cpc' && isRocketCampaign(c)) return 'rocket';
+    if (isRocketCampaign(c)) return 'rocket';
     if (m === 'email' && DN_EMAIL_SOURCES.has(s)) return 'referral';
     if (m === 'influencer' && c === PROGRAM_CAMPAIGN) return 'influencer';
     if (META_SOURCES.has(s) && META_MEDIUMS.has(m)) return 'meta';
@@ -87,7 +96,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, classify, isRocketCampaign, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, classify, isRocketCampaign, isRocketLanding, isTest, isTestPiece, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);

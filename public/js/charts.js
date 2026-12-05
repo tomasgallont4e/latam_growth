@@ -254,7 +254,8 @@
   // The part of a step that comes from the step above (pctN), when the step also holds people the step above never
   // reported: clicks to the landing from links of past ads, with no impressions in these dates.
   const rateN = (s) => (s.pctN != null ? s.pctN : s.n);
-  const pastNote = (s) => (s.past ? `${U.pct(s.past.share, 0)} from earlier ads` : '');
+  // past.label / past.nowLabel name the two parts when they are not earlier ads and ads of these dates (the Rocket tab).
+  const pastNote = (s) => (s.past ? `${U.pct(s.past.share, 0)} ${s.past.label || 'from earlier ads'}` : '');
   C.weakest = (steps) => {
     let worst = -1, wv = Infinity;
     for (let k = 1; k < steps.length; k++) {
@@ -376,7 +377,7 @@
       const width = (v) => Math.min(100, Math.max(0, (v / denom) * 100)).toFixed(2);
       const bar = split
         ? `<div class="funnel-bar"><div class="funnel-track is-split">${s.past.current ? `<div class="funnel-fill" style="width:${width(s.past.current)}%"></div>` : ''}<div class="funnel-fill is-past" style="width:${width(s.past.visits)}%"></div></div>`
-          + `<div class="funnel-legend"><span class="fl-now">${U.fmt(s.past.current)} from these dates</span><span class="fl-past">${U.fmt(s.past.visits)} from earlier ads</span></div></div>`
+          + `<div class="funnel-legend"><span class="fl-now">${U.fmt(s.past.current)} ${U.esc(s.past.nowLabel || 'from these dates')}</span><span class="fl-past">${U.fmt(s.past.visits)} ${U.esc(s.past.label || 'from earlier ads')}</span></div></div>`
         : `<div class="funnel-track${pend ? ' pending' : ''}">${pend ? '' : `<div class="funnel-fill" style="width:${w.toFixed(2)}%"></div>`}</div>`;
       h += `<div class="funnel-step${s.aside ? ' is-aside' : ''}" role="listitem"><span class="funnel-idx">${k + 1}</span><span class="funnel-name">${U.esc(s.name)}<small>${U.esc(s.src)}</small></span>${bar}<span class="funnel-count">${count}</span>${verdicts ? verdict(steps, k, weak) : ''}</div>`;
       // detail: HTML the caller opens in place under the step (Overview: where the landing sessions came from).
