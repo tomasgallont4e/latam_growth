@@ -5,23 +5,83 @@
    google_ads_rocket rows (lib/latamScope.js), their landing sessions the GA4 paid sessions of that platform
    (lib/connectors.js), and they never count in LATAM. Accounts come from PostHog first-touch UTMs; the campaign
    configuration from the read-only Google Ads snapshots (ads_config, ads_config_ads). The funnel is the Overview
-   funnel (A.funnelKit, views/overview.js) read for Rocket only. */
+   funnel (A.funnelKit, views/overview.js) read for Rocket only.
+   Since 2026-12-05 (Direction asked for every paid and organic Rocket campaign, so boost money follows the data) the
+   ads are every paid platform with a from-rocket campaign (PLATFORMS: Google Search, Meta and LinkedIn Ads), and the
+   organic impressions of the Rocket LinkedIn page posts join funnel step 1, so the top of the funnel holds every
+   channel that has an impression count. The channel table puts paid and organic side by side. */
 (function (A) {
   const ROCKET = 'google_ads_rocket';
+  // Every paid platform of the Rocket campaigns: the campaign rows starting from-rocket that lib/latamScope.js reads
+  // apart from LATAM, and the GA4 paid sessions lib/connectors.js labels the same way. parent = the stored source, to
+  // tell "connected, no Rocket row in the dates" (zero) from "not connected" (pending). network = the funnel step 2
+  // network (A.funnelKit.CAMPAIGNS) its visits fall in. Meta and LinkedIn Ads added 2026-12-05.
+  // clicks = the click metric that means a click to the landing (Meta all-clicks also count likes and profile taps,
+  // so Meta uses link clicks, like D.paidStats does for LATAM Meta).
+  const PLATFORMS = [
+    { key: ROCKET, parent: 'google_ads', short: 'Google', network: 'Google Ads', clicks: 'ad_clicks' },
+    { key: 'meta_rocket', parent: 'meta', short: 'Meta', network: 'Meta', clicks: 'ad_link_clicks' },
+    { key: 'linkedin_ads_rocket', parent: 'linkedin_ads', short: 'LinkedIn Ads', network: 'LinkedIn', clicks: 'ad_clicks' },
+  ];
   const START = '2026-12-03'; // first day of from-rocket-search-en
   const ATTRIBUTION_FROM = '2026-11-06'; // first-touch UTMs reach PostHog from this day (views/acquisition.js)
   // "source|medium|campaign|content" of the PostHog by-UTM metrics (lib/connectors.js accountUtmKey) and the GA4
   // landing sign-up starts ("source|medium|campaign").
   const utmOf = (r) => { const [source = '(not set)', medium = '(not set)', campaign = '(not set)', content = '(not set)'] = String(r.dim_value || '').split('|'); return { source, medium, campaign, content }; };
 
-  // Where a from-rocket visit or account came from, in words.
-  function originOf(r) {
-    const s = String(r.source || '').trim().toLowerCase();
-    if (A.paid.platform(r.source, r.medium) === 'google_ads') return 'Google Search ads';
-    if (!s || /^\(?(not set|none|direct)\)?$/.test(s)) return 'Campaign only (landing Google button, older links)';
-    if (s === 'g2') return 'G2';
-    if (/linkedin/.test(s)) return 'LinkedIn';
-    return `${r.source} / ${r.medium}`;
+  // The Rocket channels, paid and organic, in the order of the channel table. plat = the paid platform (PLATFORMS).
+  const CHANNELS = [
+    { key: 'google', name: 'Google Search ads', type: 'Paid', plat: ROCKET },
+    { key: 'meta', name: 'Meta ads · Instagram and Facebook', type: 'Paid', plat: 'meta_rocket' },
+    { key: 'linkedin_ads', name: 'LinkedIn ads', type: 'Paid', plat: 'linkedin_ads_rocket' },
+    { key: 'reddit_ads', name: 'Reddit ads', type: 'Paid · spend not connected' },
+    { key: 'linkedin', name: 'LinkedIn posts', type: 'Organic' },
+    { key: 'meta_organic', name: 'Instagram and Facebook posts', type: 'Organic' },
+    { key: 'x', name: 'X posts', type: 'Organic' },
+    { key: 'reddit', name: 'Reddit posts', type: 'Organic' },
+    { key: 'directory', name: 'Directories', type: 'Organic' },
+    { key: 'campaign_only', name: 'Campaign only (landing Google button, older links)', type: '–' },
+    { key: 'other', name: 'Other links', type: '–' },
+  ];
+  // The channel a from-rocket visit or account came from, by its UTM source and medium.
+  function channelOf(r) {
+    const s = String(r.source || '').trim().toLowerCase(), m = String(r.medium || '').trim().toLowerCase();
+    const plat = A.paid.platform(r.source, r.medium);
+    if (plat === 'google_ads') return 'google';
+    if (plat === 'meta') return 'meta';
+    if (plat === 'linkedin') return 'linkedin_ads';
+    if (!s || /^\(?(not set|none|direct)\)?$/.test(s)) return 'campaign_only';
+    if (/reddit/.test(s)) return A.paid.paidMedium(r.medium) ? 'reddit_ads' : 'reddit';
+    if (/linkedin/.test(s)) return 'linkedin';
+    if (/^(instagram|facebook|ig|fb|meta)$/.test(s)) return 'meta_organic';
+    if (/^(x|twitter|t\.co)$/.test(s)) return 'x';
+    if (m === 'directory' || /^(g2|saashub|producthunt|alternativeto)$/.test(s)) return 'directory';
+    return 'other';
+  }
+  // Organic numbers of the Rocket LinkedIn page posts published in the dates (views/social.js A.isRocketPost: a link
+  // with a from-rocket campaign or to the /rocket landing), lifetime as LinkedIn reports them. null until the LinkedIn
+  // sync reads post links. LinkedIn reports only the company page: a share or repost of the link on a personal
+  // profile has no impression count here, but its visits still count through the link's UTM.
+  function rocketPosts(from, to) {
+    const posts = A.D.snap('linkedin', 'posts');
+    if (!posts || !A.isRocketPost || !(posts.rows || []).some((r) => r.media)) return null;
+    const rows = (posts.rows || []).filter((r) => r.date >= from && r.date <= to && r.impressions != null && A.isRocketPost(r));
+    const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+    return { posts: rows.length, impressions: sum('impressions'), clicks: sum('clicks') };
+  }
+  // Each paid platform's Rocket numbers in the dates (D.paidStats) and their sum, in US dollars. A platform whose
+  // source is connected but has no Rocket row in the dates reads 0; one never connected stays null (pending).
+  function paidRocket(from, to) {
+    const D = A.D;
+    const rows = PLATFORMS.map((p) => {
+      const st = D.paidStats(p.key, from, to), on = D.has(p.parent, 'ad_spend') || D.has(p.key, 'ad_spend');
+      const z = (v) => (v == null && on ? 0 : v);
+      const clicks = D.has(p.key, p.clicks) ? D.sum(p.key, p.clicks, null, from, to) : null;
+      return { ...p, on, spend: z(st.spend), impressions: z(st.impressions), clicks: z(clicks), sessions: st.sessions,
+        pageViews: D.has(p.key, 'ad_landing_page_views') ? D.sum(p.key, 'ad_landing_page_views', null, from, to) : null };
+    });
+    const sum = (k) => (rows.some((r) => r[k] != null) ? rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) : null);
+    return { rows, spend: sum('spend'), impressions: sum('impressions'), clicks: sum('clicks'), sessions: sum('sessions') };
   }
   const latestSnap = (key) => ((A.S.data && A.S.data.snapshots) || []).filter((s) => s.source === 'google_ads' && s.key === key)
     .sort((a, b) => String(b.pulled_at || b._at || b.to || '').localeCompare(String(a.pulled_at || a._at || a.to || '')))[0] || null;
@@ -47,7 +107,8 @@
 
   // The Overview funnel (views/overview.js funnelSteps) for the Rocket landing: the same 7 steps with the same names,
   // groups, flags, targets and notes (A.funnelKit), each one read for Rocket only:
-  //   1 Impressions: Google Ads, campaigns starting from-rocket (google_ads_rocket).
+  //   1 Impressions: every paid platform, campaigns starting from-rocket (PLATFORMS), plus the organic impressions of
+  //       the Rocket LinkedIn page posts published in the dates.
   //   2-3 Clicks to the landing and Landing sessions: GA4 sessions that entered on /rocket or /rocket/es (utm_attribution
   //       has the entry page, Overview's go-host report does not), split by Overview's UTM networks, tests out.
   //   4-7 Started sign-up, Accounts created, Logins, Projects created: PostHog people whose first-touch campaign starts
@@ -57,13 +118,18 @@
     const D = A.D, U = A.ui, CH = A.channels, K = A.funnelKit;
     const add = (parts) => parts.reduce((s, v) => s + (Number(v) || 0), 0);
     const steps = [];
-    // 1. Impressions. Pending, never 0, while Google Ads has reported no Rocket day inside the window.
-    const impSrc = 'Google Ads · Google Search, campaigns starting from-rocket';
-    const impReported = D.M().some((r) => r.source === ROCKET && r.metric === 'ad_impressions' && r.date >= from && r.date <= to);
-    if (impReported) steps.push({ name: 'Impressions', src: impSrc, n: D.sum(ROCKET, 'ad_impressions', null, from, to) });
+    // 1. Impressions: every paid platform's Rocket campaigns plus the organic Rocket LinkedIn page posts. Pending,
+    // never 0, while none of them has reported a Rocket day inside the window.
+    const reported = (key) => D.M().some((r) => r.source === key && r.metric === 'ad_impressions' && r.date >= from && r.date <= to);
+    const imp = PLATFORMS.map((p) => ({ label: p.short, network: p.network, n: reported(p.key) ? D.sum(p.key, 'ad_impressions', null, from, to) : null }));
+    const posts = rocketPosts(from, to);
+    if (posts && posts.posts) imp.push({ label: 'LinkedIn page posts (organic)', network: 'LinkedIn', n: posts.impressions, organic: true });
+    const impKnown = imp.filter((x) => x.n != null);
+    const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads'} · paid campaigns starting from-rocket and Rocket LinkedIn page posts`;
+    if (impKnown.length) steps.push({ name: 'Impressions', src: impSrc, n: add(impKnown.map((x) => x.n)), parts: imp });
     else {
-      const why = to < START ? `The campaign started on ${U.dshort(START)}` : D.has(ROCKET, 'ad_impressions') || D.has('google_ads', 'ad_impressions') ? 'Pending · daily sync limit reached' : 'Google Ads has not reported';
-      steps.push({ name: 'Impressions', src: impSrc, n: null, note: why });
+      const why = to < START ? `The campaign started on ${U.dshort(START)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions') || D.has(p.parent, 'ad_impressions')) ? 'Pending · daily sync limit reached' : 'No ad platform has reported';
+      steps.push({ name: 'Impressions', src: impSrc, n: null, note: why, parts: imp });
     }
     steps[0].group = 'Ads';
     // 2. Clicks to the landing: landing sessions with the UTM of a campaign network (Meta Ads, Google Ads, LinkedIn).
@@ -73,12 +139,16 @@
     const byChannel = utm ? K.CAMPAIGNS.map((c) => ({ label: c.label, n: add(utm.filter(c.match).map((r) => r.sessions)) })) : null;
     const visits = byChannel ? add(byChannel.map((c) => c.n)) : null;
     const utmTotal = utm ? add(utm.map((r) => r.sessions)) : 0;
-    // Step 1 holds only the Rocket Google Search ads, so visits with another network's UTM (or Google visits with no
-    // Rocket impression in these dates) come through links step 1 never counted: the step % uses the rest (pctN).
-    const orphans = byChannel ? byChannel.filter((c) => c.n > 0 && !(c.label === 'Google Ads' && steps[0].n > 0)) : [];
+    // Visits from a network with impressions in step 1 come from what step 1 counted. Visits from a network with no
+    // impression count in the dates (for example a link on a personal LinkedIn profile when no page post or LinkedIn
+    // ad ran) are kept apart, and the step % uses only the counted ones (pctN), so a step never compares visits with
+    // impressions it does not hold.
+    const counted = new Set(imp.filter((x) => x.n > 0).map((x) => x.network));
+    const orphans = byChannel ? byChannel.filter((c) => c.n > 0 && !counted.has(c.label)) : [];
+    const nowNets = byChannel ? byChannel.filter((c) => c.n > 0 && counted.has(c.label)).map((c) => c.label) : [];
     const pastVisits = add(orphans.map((c) => c.n));
     const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((c) => c.label), unit: 'visits', base: 'impressions',
-      label: 'from other links', nowLabel: 'from the Rocket ads', nowName: 'Rocket Google Search ads', pastName: `Other links · ${orphans.map((c) => c.label).join(', ')}` } : null;
+      label: 'with no impression count', nowLabel: 'from channels in step 1', nowName: `Channels with impressions in step 1${nowNets.length ? ` · ${nowNets.join(', ')}` : ''}`, pastName: `No impression count · ${orphans.map((c) => c.label).join(', ')}` } : null;
     steps.push({ name: 'Clicks to the landing', src: 'GA4 · sessions that entered on /rocket or /rocket/es with the UTM of Meta Ads · Google Ads · LinkedIn', n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing report not synced yet; not zero' });
     // 3. Landing sessions: every session that entered on /rocket or /rocket/es, whatever its origin, tests out.
     const onSite = K.onSiteFlags(visits, utmTotal, utm), lSrc = 'GA4 · go.think4ever.com/rocket and /rocket/es';
@@ -108,17 +178,27 @@
     const U = A.ui, C = A.charts, D = A.D, S = A.S, CH = A.channels, P = A.paid;
     const from = S.from, to = S.to, win = U.win(from, to);
     const isRocket = (r) => CH.isRocketCampaign(r.campaign);
-    const isAds = (r) => isRocket(r) && P.platform(r.source, r.medium) === 'google_ads';
+    const PAID_CH = new Set(CHANNELS.filter((c) => c.plat).map((c) => c.key));
+    const isAds = (r) => isRocket(r) && PAID_CH.has(channelOf(r)); // any paid platform of PLATFORMS
+    const isGoogleAds = (r) => isRocket(r) && channelOf(r) === 'google';
     const notTest = (r) => !(S.exInt && CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign }));
     const people = (rows) => (rows ? rows.reduce((s, r) => s + (Number(r.people) || 0), 0) : null);
     const sessionsOf = (rows) => rows.reduce((s, r) => s + (Number(r.sessions) || 0), 0);
     const startNote = to < START ? ` The Rocket.new Google Search campaign started on ${U.dshort(START)}: pick a range that reaches that day.` : '';
 
-    // Ads: Google Ads rows of the Rocket campaigns, in US dollars. With Google Ads connected, no row in the dates = zero.
-    const st = D.paidStats(ROCKET, from, to);
-    const googleOn = D.has('google_ads', 'ad_spend') || D.has(ROCKET, 'ad_spend');
-    const z = (v) => (v == null && googleOn ? 0 : v);
-    const spend = z(st.spend), impressions = z(st.impressions), clicks = z(st.clicks), adSessions = st.sessions;
+    // Ads: every paid platform's Rocket rows (paidRocket), in US dollars. A connected platform with no row = zero.
+    const pr = paidRocket(from, to);
+    const spend = pr.spend, impressions = pr.impressions, clicks = pr.clicks, adSessions = pr.sessions;
+    const byPlat = (k, fmt) => pr.rows.filter((r) => r[k] != null && (r[k] > 0 || r.key === ROCKET)).map((r) => `${r.short} ${fmt(r[k])}`).join(' · ');
+    const sumDays = (metric) => {
+      const out = {};
+      for (const p of PLATFORMS) {
+        const d = D.byDay(p.key, metric === 'clicks' ? p.clicks : metric, from, to);
+        for (const k of Object.keys(d)) out[k] = (out[k] || 0) + (Number(d[k]) || 0);
+      }
+      return out;
+    };
+    const posts = rocketPosts(from, to);
 
     // Accounts: PostHog first-touch UTMs, from the day they reach PostHog. Internal people are already left out.
     const aFrom = from > ATTRIBUTION_FROM ? from : ATTRIBUTION_FROM, attrOk = aFrom <= to;
@@ -144,12 +224,12 @@
     const budgetUsd = camps.filter((c) => c.status === 'ENABLED').reduce((s, c) => s + (Number(c.budget_usd) || 0), 0);
 
     const kpis = U.kpiRow([
-      U.kpi({ label: 'Ad spend', source: 'Google Ads', hero: true, value: U.money(spend), spark: D.series(D.byDay(ROCKET, 'ad_spend', from, to)),
-        compare: `Google Search, campaigns starting from-rocket · US dollars, converted at sync · ${win}${budgetUsd ? ` · daily budget ${U.money(budgetUsd)}` : ''} · never counted in LATAM` }),
-      U.kpi({ label: 'Clicks', source: 'Google Ads', value: U.fmt(clicks), spark: D.series(D.byDay(ROCKET, 'ad_clicks', from, to)),
-        compare: `${U.fmt(impressions)} impressions · CTR ${U.pct(impressions ? clicks / impressions : null)} · CPC ${U.money(P.cost(spend, clicks))}` }),
+      U.kpi({ label: 'Ad spend', source: 'Ads', hero: true, value: U.money(spend), spark: D.series(sumDays('ad_spend')),
+        compare: `${byPlat('spend', U.money) || 'No ad platform reported'} · paid campaigns starting from-rocket · US dollars, converted at sync · ${win}${budgetUsd ? ` · Google daily budget ${U.money(budgetUsd)}` : ''} · never counted in LATAM` }),
+      U.kpi({ label: 'Clicks', source: 'Ads', value: U.fmt(clicks), spark: D.series(sumDays('clicks')),
+        compare: `${byPlat('clicks', U.fmt) || '–'} · ${U.fmt(impressions)} ad impressions · CTR ${U.pct(impressions ? clicks / impressions : null)} · CPC ${U.money(P.cost(spend, clicks))}${posts && posts.posts ? ` · LinkedIn page posts ${U.fmt(posts.impressions)} organic impressions` : ''}` }),
       U.kpi({ label: 'Landing sessions', source: 'GA4', value: U.fmt(lSessions),
-        compare: `/rocket and /rocket/es, any origin · ${U.fmt(lRocket)} with a from-rocket campaign · ${adSessions == null ? 'sessions from the ads pending' : `${U.fmt(adSessions)} from the ads`}` }),
+        compare: `/rocket and /rocket/es, any origin · ${U.fmt(lRocket)} with a from-rocket campaign · ${adSessions == null ? 'sessions from the ads pending' : `${U.fmt(adSessions)} from the ads (${byPlat('sessions', U.fmt)})`}` }),
       rAcc ? U.kpi({ label: 'Accounts · Rocket channel', source: 'PostHog', value: U.fmt(accounts),
         compare: `First-touch campaign starting from-rocket · ${U.fmt(adAccounts)} from the ads · ${verified == null ? '–' : U.fmt(verified)} verified · internal excluded` })
         : U.kpi({ label: 'Accounts · Rocket channel', source: 'PostHog', value: '–', compare: accPending }),
@@ -162,22 +242,40 @@
     steps[2].detail = K.originDetail(steps);
     const funnel = U.card({ cls: 'chart-card', title: 'Funnel · 7 steps', sub: `${win} · the Overview funnel for the Rocket landing · % versus the previous step`,
       body: C.funnel(steps, 'Rocket funnel from impressions to projects created', { verdicts: true }) + K.signupNote(steps, from, 'With a from-rocket campaign')
-        + `<p class="card-note">Same steps, targets and rules as the Overview funnel. Ads = the Google Search campaigns starting from-rocket. Steps 2 and 3 = GA4 sessions that entered on /rocket or /rocket/es, tests excluded. Steps 4 to 7 = people whose first-touch campaign starts with from-rocket (the Rocket channel), counted from ${U.esc(U.dshort(ATTRIBUTION_FROM))}: a sign-up keeps the campaign, not the entry page. The sources are not linked person by person, so each % compares totals. Google Ads reports with a few hours of delay and syncs every 6 hours.${U.esc(startNote)}</p>` });
+        + `<p class="card-note">Same steps, targets and rules as the Overview funnel. Step 1 = the impressions of every paid campaign starting from-rocket (Google Search, Meta, LinkedIn Ads) plus the organic impressions of the Rocket LinkedIn page posts. A link shared on a personal profile has no impression count, so its visits show apart in step 2. Steps 2 and 3 = GA4 sessions that entered on /rocket or /rocket/es, tests excluded. Steps 4 to 7 = people whose first-touch campaign starts with from-rocket (the Rocket channel), counted from ${U.esc(U.dshort(ATTRIBUTION_FROM))}: a sign-up keeps the campaign, not the entry page. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.${U.esc(startNote)}</p>` });
 
-    // Accounts and sessions by origin inside the Rocket channel.
+    // Every Rocket channel, paid and organic, side by side: what it cost, what it showed, the visits and the accounts.
     const group = (rows, keyOf, f) => { const m = new Map(); for (const r of rows || []) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + (Number(f(r)) || 0)); } return m; };
-    const oAcc = group(rAcc, originOf, (r) => r.people), oVer = group(rVer, originOf, (r) => r.people), oSess = group(rSess, originOf, (r) => r.sessions);
-    const origins = [...new Set([...oAcc.keys(), ...oSess.keys()])]
-      .map((k) => ({ name: k, sessions: oSess.get(k) || 0, accounts: oAcc.get(k) || 0, verified: rVer ? oVer.get(k) || 0 : null }))
-      .sort((a, b) => b.accounts - a.accounts || b.sessions - a.sessions);
-    const originCard = U.card({ title: 'Rocket channel by origin', sub: `GA4 sessions on any page and PostHog accounts with a first-touch campaign starting from-rocket · ${win}`, right: U.srcPill('posthog', 'first touch'),
-      body: !origins.length ? U.empty('No Rocket traffic or accounts in these dates', startNote) : U.table([
-        { t: 'Origin', f: (r) => U.esc(r.name) },
-        { t: 'Sessions', num: 1, f: (r) => (utmSnap ? U.fmt(r.sessions) : '–') },
+    const cAcc = group(rAcc, channelOf, (r) => r.people), cVer = group(rVer, channelOf, (r) => r.people), cSess = group(rSess, channelOf, (r) => r.sessions);
+    const paidOf = new Map(pr.rows.map((r) => [r.key, r]));
+    const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => (/^(ig|instagram)$/i.test(String(r.source).trim()) ? 'Instagram' : /^(fb|facebook)$/i.test(String(r.source).trim()) ? 'Facebook' : 'other placements'), (r) => r.sessions)]
+      .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
+    const chRows = CHANNELS.map((c) => {
+      const p = c.plat ? paidOf.get(c.plat) : null, org = c.key === 'linkedin' && posts && posts.posts ? posts : null;
+      const notes = [];
+      if (c.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
+      if (p && p.pageViews != null) notes.push(`Meta counts ${U.fmt(p.pageViews)} landing page views`);
+      if (org) notes.push(`${U.fmt(org.posts)} page ${org.posts === 1 ? 'post' : 'posts'} · impressions of the company page only`);
+      return { ...c, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : null, clicks: p ? p.clicks : org ? org.clicks : null,
+        sessions: cSess.get(c.key) || 0, accounts: cAcc.get(c.key) || 0, verified: rVer ? cVer.get(c.key) || 0 : null, show: !!(p && p.on) };
+    }).filter((r) => r.show || r.sessions || r.accounts || r.spend || r.impressions);
+    const tot = (k) => (chRows.some((r) => r[k] != null) ? chRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) : null);
+    const totalRow = { total: true, name: 'Total', type: '', notes: [], spend: tot('spend'), impressions: tot('impressions'), clicks: tot('clicks'), sessions: tot('sessions'), accounts: tot('accounts'), verified: rVer ? tot('verified') : null };
+    const money = (v) => (v == null ? '–' : U.money(v)), num = (v) => (v == null ? '–' : U.fmt(v));
+    const channelCard = U.card({ title: 'Rocket by channel · paid and organic', sub: `Ad platforms (spend, impressions, clicks), GA4 sessions on any page and PostHog accounts with a campaign starting from-rocket · ${win}`, right: U.srcPill('ga4', 'sessions'),
+      body: !chRows.length ? U.empty('No Rocket traffic or accounts in these dates', startNote) : U.table([
+        { t: 'Channel', f: (r) => (r.total ? '<b>Total</b>' : `${U.esc(r.name)}${r.notes.length ? `<div class="text-muted">${U.esc(r.notes.join(' · '))}</div>` : ''}`) },
+        { t: 'Type', f: (r) => U.esc(r.type || '') },
+        { t: 'Spend', num: 1, f: (r) => money(r.spend) },
+        { t: 'Impressions', num: 1, f: (r) => num(r.impressions) },
+        { t: 'Clicks', num: 1, f: (r) => num(r.clicks) },
+        { t: 'Sessions (GA4)', num: 1, f: (r) => (utmSnap ? U.fmt(r.sessions) : '–') },
         { t: 'Accounts', num: 1, f: (r) => (rAcc ? U.fmt(r.accounts) : '–') },
-        { t: 'Share of accounts', num: 1, f: (r) => U.pct(accounts ? r.accounts / accounts : null) },
-        { t: 'Verified', num: 1, f: (r) => (r.verified == null ? '–' : U.fmt(r.verified)) },
-      ], origins) + '<p class="card-note">Campaign only = utm_campaign=from-rocket with no source or medium: today the landing\'s Continue with Google button, which fixes that campaign, and older links. Those sign-ups count as Rocket whatever the visit\'s origin.</p>' });
+        { t: 'Cost per session', num: 1, f: (r) => (r.spend && r.sessions && utmSnap ? U.money(P.cost(r.spend, r.sessions)) : '–') },
+        { t: 'Cost per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
+        { t: 'Verified', num: 1, f: (r) => num(r.verified) },
+      ], chRows.concat([totalRow]), (r) => (r.total ? 'row-total' : ''))
+        + '<p class="card-note">Paid rows come from each ad platform (campaigns starting from-rocket, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a from-rocket campaign on any page, by the UTM source and medium of the visit; accounts are PostHog people with a first-touch campaign starting from-rocket. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. Campaign only = utm_campaign=from-rocket with no source or medium: today the landing\'s Continue with Google button, which fixes that campaign, and older links. Those sign-ups count as Rocket whatever the visit\'s origin.</p>' });
 
     // Campaigns as configured in Google Ads.
     const adsOf = (c) => ads.filter((a) => a.campaign_id === c.campaign_id);
@@ -206,7 +304,7 @@
     // Each ad with its sessions and accounts (utm_content of its final URL).
     const contentOf = (a) => { const m = String((a.final_urls || [])[0] || '').match(/[?&]utm_content=([^&#]+)/); return m ? decodeURIComponent(m[1]) : null; };
     const sessByContent = group(rSess.filter((r) => P.platform(r.source, r.medium) === 'google_ads'), (r) => r.content, (r) => r.sessions);
-    const accByContent = group((rAcc || []).filter(isAds), (r) => r.content, (r) => r.people);
+    const accByContent = group((rAcc || []).filter(isGoogleAds), (r) => r.content, (r) => r.people);
     const adRows = ads.map((a) => { const content = contentOf(a); return { ...a, content, isLive: live(a), rocketWords: namesRocket(a), sessions: content ? sessByContent.get(content) || 0 : null, accounts: content && rAcc ? accByContent.get(content) || 0 : null }; })
       .sort((x, y) => (y.isLive - x.isLive) || ((y.sessions || 0) - (x.sessions || 0)) || String(x.ad_group).localeCompare(String(y.ad_group)));
     const state = (a) => (a.isLive ? U.pill('success', 'Live') : a.ad_group_status !== 'ENABLED' ? U.pill('neutral', 'Group paused') : U.pill('neutral', 'Ad paused'));
@@ -236,19 +334,22 @@
         { t: 'Key events', num: 1, f: (r) => U.fmt(r.key_events) },
       ], lGroups.slice(0, 30)) + `<p class="card-note">Every GA4 session that entered on go.think4ever.com/rocket or /rocket/es, whatever its UTM${S.exInt ? ', tests excluded' : ''}. Only campaigns starting with from-rocket count in the Rocket channel. Accounts cannot be split by entry page, because the sign-up keeps the UTM and not the page.${lGroups.length > 30 ? ` Top 30 of ${U.fmt(lGroups.length)} rows.` : ''}</p>` });
 
-    // Day by day, ads only.
-    const dSpend = D.byDay(ROCKET, 'ad_spend', from, to), dClicks = D.byDay(ROCKET, 'ad_clicks', from, to), dImpr = D.byDay(ROCKET, 'ad_impressions', from, to);
-    const dSess = D.byDay('ga4', 'ga_paid_sessions', from, to, (r) => r.dim_value === ROCKET);
+    // Day by day, every paid Rocket campaign (all PLATFORMS added up).
+    const dSpend = sumDays('ad_spend'), dClicks = sumDays('clicks'), dImpr = sumDays('ad_impressions');
+    const platKeys = new Set(PLATFORMS.map((p) => p.key));
+    const dSess = D.byDay('ga4', 'ga_paid_sessions', from, to, (r) => platKeys.has(r.dim_value));
     const dAcc = {};
     for (const r of D.M()) {
       if (r.source !== 'posthog' || r.metric !== 'ph_accounts_utm' || r.dim !== 'utm' || r.date < from || r.date > to) continue;
       const [source, medium, campaign] = String(r.dim_value || '').split('|');
       if (isAds({ source, medium, campaign })) dAcc[r.date] = (dAcc[r.date] || 0) + (Number(r.value) || 0);
     }
-    const days = to < START ? [] : U.days(from > START ? from : START, to).reverse();
+    // From the first day any paid Rocket campaign reported (Meta ran before the Google Search campaign), at the latest START.
+    const firstPaid = D.M().filter((r) => platKeys.has(r.source) && r.metric === 'ad_spend' && r.date).reduce((m, r) => (r.date < m ? r.date : m), START);
+    const days = to < firstPaid ? [] : U.days(from > firstPaid ? from : firstPaid, to).reverse();
     // GA4 and PostHog take hours to process a day, so today's sessions and accounts read low until the next day's sync.
     const todayNote = days.includes(U.today()) ? `<p class="card-note">Today's numbers (${U.esc(U.today())}) are not final: landing sessions and accounts show tomorrow, after the morning sync, because GA4 and PostHog take several hours to process a day. Google Ads also reports with a few hours of delay.</p>` : '';
-    const daily = U.details('Google Search ads by day', `${U.fmt(days.length)} ${days.length === 1 ? 'day' : 'days'}`, days.length ? todayNote + U.table([
+    const daily = U.details('Paid Rocket ads by day', `${U.fmt(days.length)} ${days.length === 1 ? 'day' : 'days'}`, days.length ? todayNote + U.table([
       { t: 'Date', f: (d) => U.esc(d) },
       { t: 'Impressions', num: 1, f: (d) => U.fmt(dImpr[d] || 0) },
       { t: 'Clicks', num: 1, f: (d) => U.fmt(dClicks[d] || 0) },
@@ -260,13 +361,13 @@
 
     return U.section('Rocket.new campaign', `${win} · Rocket = campaigns starting with from-rocket, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${startNote}`, kpis)
       + U.section('Funnel', `${win} · seven steps from impression to project, the same as Overview, for the Rocket landing`, funnel)
-      + `<section class="section">${originCard}</section>`
+      + `<section class="section">${channelCard}</section>`
       + rocketPieces()
       + (A.postsCard ? A.postsCard('rocket') : '')
       + `<section class="section">${campaignCard}</section>`
       + `<section class="section">${adsCard}</section>`
       + `<section class="section">${landingCard}</section>`
-      + U.section('Details', 'Day by day, Google Search ads only', `<div class="detail-group">${daily}</div>`);
+      + U.section('Details', 'Day by day, every paid Rocket campaign (Google Search, Meta, LinkedIn Ads)', `<div class="detail-group">${daily}</div>`);
   }
   // Results by piece for Rocket (asked by Research on 2026-12-04): Acquisition's table (A.piecesCard, views/acquisition.js)
   // kept to the Rocket UTMs, campaigns starting with from-rocket, with a filter for one Rocket campaign. The choice is kept

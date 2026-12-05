@@ -86,12 +86,12 @@ test('the Rocket funnel has the same 7 steps, groups, flags and targets as the O
 test('each step counts only Rocket: its ads, the /rocket landing and people whose first-touch campaign is from-rocket', () => {
   const A = dashboard(); fixture(A);
   const s = byName(A.rocketFunnel(FROM, TO));
-  assert.equal(s.Impressions.n, 1000, 'Rocket Google Ads impressions only, not LATAM Google Ads or Meta');
+  assert.equal(s.Impressions.n, 1000, 'Rocket ads only (here Google Search), not LATAM Google Ads or Meta');
   assert.equal(s['Clicks to the landing'].n, 53, '/rocket and /rocket/es with a campaign network UTM: Google 50 + LinkedIn 3; tests, / and /rocketship left out');
   assert.deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3]]);
   assert.equal(s['Clicks to the landing'].past.visits, 3, 'LinkedIn has no Rocket impressions in step 1');
   assert.equal(s['Clicks to the landing'].pctN, 50);
-  assert.equal(s['Clicks to the landing'].past.label, 'from other links', 'not earlier ads: step 1 holds only the Rocket Google ads');
+  assert.equal(s['Clicks to the landing'].past.label, 'with no impression count', 'LinkedIn has no Rocket LinkedIn ad and no Rocket page post in these dates');
   assert.equal(s['Landing sessions'].n, 73, 'every origin on the landing, test UTMs left out');
   assert.equal(s['Started sign-up'].n, 12, 'from-rocket first touch, tests and LATAM left out');
   assert.equal(s['Accounts created'].n, 10);
@@ -122,8 +122,9 @@ test('the Rocket tab renders the 7-step funnel with verdicts and the landing ori
   for (const name of ['Impressions', 'Clicks to the landing', 'Landing sessions', 'Started sign-up', 'Accounts created', 'Logins', 'Projects created']) assert.match(html, new RegExp(`funnel-name">${name}<`));
   assert.match(html, /Where they came from/);
   assert.match(html, /On the site · bars restart at landing sessions/);
-  assert.match(html, /3 from other links/);
-  assert.match(html, /Other links · LinkedIn/);
+  assert.match(html, /3 with no impression count/);
+  assert.match(html, /No impression count · LinkedIn/);
+  assert.match(html, /Rocket by channel · paid and organic/);
   assert.doesNotMatch(html, /Google Search funnel|from earlier ads|Earlier ads/);
 });
 
@@ -241,7 +242,7 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   let html = A.views.rocket.render();
   let pieces = card(html);
   assert.match(html, /card-title">Results by piece \(utm_content\) · Dec 1 – Dec 4</);
-  assert.ok(html.indexOf('Rocket channel by origin') < html.indexOf('card pieces') && html.indexOf('card pieces') < html.indexOf('Campaigns in Google Ads'), 'right under the origin table');
+  assert.ok(html.indexOf('Rocket by channel · paid and organic') < html.indexOf('card pieces') && html.indexOf('card pieces') < html.indexOf('Campaigns in Google Ads'), 'right under the channel table');
   assert.match(pieces, /2 pieces · Rocket UTMs only \(campaign from-rocket…\) · GA4 sessions/);
   // The Google ad: 20 sessions at 50%, 6 accounts of Dec 3 (the Nov 1 ones are outside the dates) are 30% of them, 2 verified.
   assert.match(rowOf(pieces, 'RKT_A'), /google \/ cpc<\/td><td class="td-num">20<\/td><td class="td-num">50\.0%<\/td><td class="td-num">6<\/td><td class="td-num">30\.0%<\/td><td class="td-num">2<\/td>/);
@@ -299,4 +300,41 @@ test('the Rocket tab lists the Rocket LinkedIn posts with their own Rank by, Sho
   // No LinkedIn posts synced: no card.
   A.S.data.snapshots = A.S.data.snapshots.filter((s) => s.key !== 'posts');
   assert.doesNotMatch(A.views.rocket.render(), /rocket-posts/);
+});
+
+test('every paid and organic Rocket campaign counts in step 1, so the top of the funnel is not below the clicks', () => {
+  const A = dashboard(); fixture(A);
+  A.S.data.metrics.push(
+    m('meta_rocket', 'ad_impressions', 20000, 'campaign', 'from-rocket-meta'),
+    m('meta_rocket', 'ad_spend', 12, 'campaign', 'from-rocket-meta'),
+    m('meta_rocket', 'ad_clicks', 700, 'campaign', 'from-rocket-meta'),
+    m('meta_rocket', 'ad_link_clicks', 700, 'campaign', 'from-rocket-meta'),
+    m('meta_rocket', 'ad_landing_page_views', 650, 'campaign', 'from-rocket-meta'),
+    m('meta', 'ad_spend', 30, 'campaign', 'launch_latam_202611'));
+  A.S.data.snapshots.find((x) => x.key === 'utm_attribution').rows.push(
+    ga('/rocket', 'ig', 'paid_social', 'from-rocket-meta', 600), ga('/rocket', 'fb', 'paid_social', 'from-rocket-meta', 90));
+  let s = byName(A.rocketFunnel(FROM, TO));
+  assert.equal(s.Impressions.n, 21000, 'Google Search 1000 + Meta 20000; LATAM Google Ads and Meta left out');
+  assert.equal(s['Clicks to the landing'].n, 743, 'Meta 690 + Google 50 + LinkedIn 3');
+  assert.ok(s.Impressions.n >= s['Clicks to the landing'].n);
+  assert.equal(s['Clicks to the landing'].past.channels.join(), 'LinkedIn', 'only LinkedIn has no impression count');
+  assert.equal(s['Clicks to the landing'].pctN, 740);
+  let html = A.views.rocket.render();
+  assert.match(html, /Google 60 · Meta 700/, 'clicks by platform, Meta link clicks');
+  assert.match(html, /Meta ads · Instagram and Facebook/);
+  assert.match(html, /sessions: Instagram 600 · Facebook 90/);
+  assert.match(html, /Meta counts 650 landing page views/);
+  assert.doesNotMatch(html.slice(html.indexOf('Rocket by channel'), html.indexOf('card pieces')), /NaN|undefined/);
+
+  // The organic Rocket LinkedIn page posts add their impressions, so the LinkedIn visits count against step 1 too.
+  A.S.data.snapshots.push({ source: 'linkedin', key: 'posts', from: LAUNCH, to: TO, rows: [
+    { date: DAY, title: 'Move your Rocket.new apps', impressions: 400, clicks: 12, media: 'image', link: 'https://go.think4ever.com/rocket', utm_campaign: 'from-rocket', utm_content: 'li-company-1203' },
+    { date: DAY, title: 'LATAM carousel', impressions: 900, clicks: 30, media: 'image', link: 'https://go.think4ever.com/latam', utm_campaign: 'launch_latam_202611' },
+  ] });
+  s = byName(A.rocketFunnel(FROM, TO));
+  assert.equal(s.Impressions.n, 21400, 'plus the Rocket page post, not the LATAM one');
+  assert.equal(s['Clicks to the landing'].past, null, 'every network with visits has an impression count');
+  html = A.views.rocket.render();
+  assert.match(html, /1 page post · impressions of the company page only/);
+  assert.match(html, /LinkedIn page posts 400 organic impressions/);
 });
