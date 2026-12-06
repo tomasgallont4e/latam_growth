@@ -51,10 +51,38 @@ test('impressions add paid and organic with the breakdown visible', () => {
   assert.equal(rows.find((r) => r.network === 'LinkedIn page').value, 200);
 });
 
-test('LinkedIn Ads is not used, so it never appears as a pending paid network', () => {
+test('LinkedIn Ads without its connector never appears as a pending paid network', () => {
   const stage = stageOf(buildCampaignFunnel(input()), 'impressions');
   assert.equal(stage.breakdowns[0].rows.some((r) => r.network === 'LinkedIn Ads'), false);
   assert.ok(!stage.underReview || !/LinkedIn Ads/.test(stage.underReview.reason));
+});
+
+const linkedinConnected = [{ _k: 'linkedin_ads', state: 'connected', window: '2026-10-01 to 2026-11-30' }];
+
+test('LinkedIn Ads with its connector adds its impressions, landing page clicks and spend', () => {
+  const base = input({ metrics: [
+    m('linkedin_ads', 'ad_impressions', 400, { dim: 'campaign', dim_value: 'Boost' }),
+    m('linkedin_ads', 'ad_clicks', 8, { dim: 'campaign', dim_value: 'Boost' }),
+    m('linkedin_ads', 'ad_clicks_all', 30, { dim: 'campaign', dim_value: 'Boost' }),
+    m('linkedin_ads', 'ad_spend', 25, { dim: 'campaign', dim_value: 'Boost' }),
+  ] });
+  const funnel = buildCampaignFunnel({ ...base, sources: linkedinConnected });
+  const impressions = stageOf(funnel, 'impressions');
+  assert.deepEqual(impressions.split, { paid: 1900, organic: 600 });
+  assert.equal(impressions.breakdowns[0].rows.find((r) => r.network === 'LinkedIn Ads').value, 400);
+  const clicks = stageOf(funnel, 'clicks');
+  assert.equal(clicks.value, 58, 'Meta outbound 40 + Google 10 + LinkedIn landing page clicks 8, never LinkedIn all-clicks');
+  assert.match(clicks.source, /LinkedIn Ads landing page clicks/);
+  assert.equal(clicks.cost.value, 75 / 58);
+});
+
+test('LinkedIn Ads connected with no campaigns in a covered window counts 0, never Pending', () => {
+  const funnel = buildCampaignFunnel({ ...input(), sources: linkedinConnected });
+  const row = stageOf(funnel, 'impressions').breakdowns[0].rows.find((r) => r.network === 'LinkedIn Ads');
+  assert.equal(row.status, 'loaded');
+  assert.equal(row.value, 0);
+  assert.equal(stageOf(funnel, 'clicks').value, 50);
+  assert.ok(!stageOf(funnel, 'impressions').underReview || !/LinkedIn Ads/.test(stageOf(funnel, 'impressions').underReview.reason));
 });
 
 test('clicks use Meta outbound clicks, never all-clicks, and convert against paid impressions', () => {

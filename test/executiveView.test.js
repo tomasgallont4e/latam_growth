@@ -51,7 +51,7 @@ test('country sums are complete when the source covers every day', () => {
   assert.equal(view.countries.partial, false);
 });
 
-test('LinkedIn Ads is not used: its rows never enter paid spend', () => {
+test('LinkedIn Ads without its connector: LinkedIn rows never enter paid spend', () => {
   const byMetric = new Map([
     ['ad_spend', rows('ad_spend', [['linkedin', '2026-11-02', 12.5]])],
     ['ad_impressions', rows('ad_impressions', [['linkedin', '2026-11-02', 300]])],
@@ -65,10 +65,39 @@ test('LinkedIn Ads is not used: its rows never enter paid spend', () => {
   assert.notEqual(view.cards.spend.value, 12.5);
 });
 
-test('spend completeness depends only on Meta Ads and Google Ads', () => {
+test('without the LinkedIn Ads connector, spend completeness depends only on Meta Ads and Google Ads', () => {
   const view = buildView(input());
   assert.equal(view.channels.linkedin.status, 'not_used');
   assert.equal(view.cards.spend.complete, false, 'Meta and Google have not reported');
   assert.ok(view.cards.spend.underReview);
   assert.doesNotMatch(view.cards.spend.underReview.reason, /LinkedIn/);
+});
+
+const connected = (window) => ['meta', 'google_ads', 'linkedin_ads'].map((k) => ({ _k: k, state: 'connected', window }));
+
+test('LinkedIn Ads with its connector adds its spend and impressions to paid spend', () => {
+  const byMetric = new Map([
+    ['ad_spend', rows('ad_spend', [['meta', '2026-11-02', 30], ['google_ads', '2026-11-02', 12], ['linkedin_ads', '2026-11-02', 20], ['linkedin', '2026-11-02', 99]])],
+    ['ad_impressions', rows('ad_impressions', [['meta', '2026-11-02', 1000], ['google_ads', '2026-11-02', 500], ['linkedin_ads', '2026-11-02', 300]])],
+  ]);
+  const view = buildView({ ...input({ byMetric }), sources: connected('2026-10-01 to 2026-11-06') });
+  assert.equal(view.channels.linkedin.status, 'loaded');
+  assert.equal(view.channels.linkedin.spend, 20);
+  assert.equal(view.channels.linkedin.impressions, 300);
+  assert.equal(view.cards.spend.value, 62, 'Meta 30 + Google 12 + LinkedIn Ads 20; LinkedIn organic rows never count');
+  assert.equal(view.cards.spend.complete, true);
+  assert.equal(view.cards.spend.source, 'Meta Ads, Google Ads, LinkedIn Ads');
+  assert.match(view.cards.spend.lines.join(' '), /LinkedIn Ads US\$20\.00/);
+});
+
+test('LinkedIn Ads connected with no campaigns this month adds 0 and keeps spend complete', () => {
+  const byMetric = new Map([
+    ['ad_spend', rows('ad_spend', [['meta', '2026-11-02', 30], ['google_ads', '2026-11-02', 12]])],
+    ['ad_impressions', rows('ad_impressions', [['meta', '2026-11-02', 1000], ['google_ads', '2026-11-02', 500]])],
+  ]);
+  const view = buildView({ ...input({ byMetric }), sources: connected('2026-10-01 to 2026-11-06') });
+  assert.equal(view.channels.linkedin.status, 'no_campaigns');
+  assert.equal(view.cards.spend.value, 42);
+  assert.equal(view.cards.spend.complete, true);
+  assert.match(view.cards.spend.lines.join(' '), /LinkedIn Ads: no campaigns/);
 });
