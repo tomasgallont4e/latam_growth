@@ -30,7 +30,7 @@ function input(over = {}) {
   ].filter((s) => !(over.drop || []).includes(s.key));
   return {
     month: '2026-11', now: over.now || NOW, launch: '2026-10-01',
-    sources: ['meta', 'google_ads', 'ga4', 'hubspot', 'posthog'].map(conn),
+    sources: (over.sources || ['meta', 'google_ads', 'ga4', 'hubspot', 'posthog']).map(conn),
     metricRows: [
       m('meta', 'ad_spend', '2026-11-03', 30, { dim: 'campaign', dim_value: 'Launch' }),
       m('meta', 'ad_impressions', '2026-11-03', 3000, { dim: 'campaign', dim_value: 'Launch' }),
@@ -144,12 +144,30 @@ test('logins stay Not connected until signed_in is synced, then count signed_in 
   assert.equal(day(withLogins, '2026-11-04').logins, 0);
 });
 
-test('LinkedIn Ads is not connected for impressions but never makes spend partial', () => {
+test('LinkedIn Ads without its connector is left out but never makes spend partial', () => {
   const r = build(input({ metrics: [m('google_ads', 'ad_spend', '2026-11-03', 12, { dim: 'campaign', dim_value: 'Search' })] }));
   assert.equal(r.networks.find((n) => n.key === 'linkedin_ads').status, 'not_connected');
   assert.equal(stage(r, 'spend').reason, null);
   assert.match(stage(r, 'impressions').reason, /LinkedIn Ads/);
   assert.doesNotMatch(r.notes.join(' '), /Known spend only/);
+});
+
+test('LinkedIn Ads with its connector adds its spend, impressions and landing page clicks', () => {
+  const sources = ['meta', 'google_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog'];
+  const li = { dim: 'campaign', dim_value: 'Builders CO' };
+  const r = build(input({ sources, metrics: [
+    m('google_ads', 'ad_spend', '2026-11-03', 12, { dim: 'campaign', dim_value: 'Search' }),
+    m('linkedin_ads', 'ad_spend', '2026-11-03', 20, li),
+    m('linkedin_ads', 'ad_impressions', '2026-11-03', 1000, li),
+    m('linkedin_ads', 'ad_clicks', '2026-11-03', 15, li),
+  ] }));
+  const net = r.networks.find((n) => n.key === 'linkedin_ads');
+  assert.equal(net.status, 'loaded');
+  assert.equal(day(r, '2026-11-03').spend, 62, 'Meta 30 + Google Ads 12 + LinkedIn Ads 20');
+  assert.equal(day(r, '2026-11-03').impressions, 4000);
+  assert.equal(stage(r, 'spend').reason, null);
+  assert.equal(stage(r, 'impressions').reason, null);
+  assert.match(stage(r, 'spend').source, /LinkedIn Ads/);
 });
 
 test('spend is known spend only while Meta or Google Ads has not reported', () => {
