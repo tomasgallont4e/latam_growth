@@ -248,7 +248,7 @@
     const group = (rows, keyOf, f) => { const m = new Map(); for (const r of rows || []) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + (Number(f(r)) || 0)); } return m; };
     const cAcc = group(rAcc, channelOf, (r) => r.people), cVer = group(rVer, channelOf, (r) => r.people), cSess = group(rSess, channelOf, (r) => r.sessions);
     const paidOf = new Map(pr.rows.map((r) => [r.key, r]));
-    const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => (/^(ig|instagram)$/i.test(String(r.source).trim()) ? 'Instagram' : /^(fb|facebook)$/i.test(String(r.source).trim()) ? 'Facebook' : 'other placements'), (r) => r.sessions)]
+    const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => (/^(ig|instagram)$/i.test(String(r.source).trim()) ? 'Instagram' : /^(fb|facebook)$/i.test(String(r.source).trim()) ? 'Facebook' : /^(an|audience[-_ ]network)$/i.test(String(r.source).trim()) ? 'Audience Network' : /^(th|threads)$/i.test(String(r.source).trim()) ? 'Threads' : /^(msg|messenger)$/i.test(String(r.source).trim()) ? 'Messenger' : 'other placements'), (r) => r.sessions)]
       .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
     const chRows = CHANNELS.map((c) => {
       const p = c.plat ? paidOf.get(c.plat) : null, org = c.key === 'linkedin' && posts && posts.posts ? posts : null;

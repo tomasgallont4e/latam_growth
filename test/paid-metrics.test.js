@@ -150,6 +150,10 @@ test('metric corrections preserve the goal, channel and conversion charts', () =
 
 test('paid matching accepts existing UTM variants and rejects QA and organic visits', () => {
   assert.equal(paid.platform('instagram', 'paid_social'), 'meta');
+  assert.equal(paid.platform('an', 'paid_social'), 'meta', 'Audience Network placement of a Meta ad');
+  assert.equal(paid.platform('th', 'paid_social'), 'meta', 'Threads placement of a Meta ad');
+  assert.equal(paid.platform('msg', 'paid_social'), 'meta', 'Messenger placement of a Meta ad');
+  assert.equal(paid.platform('an', 'referral'), null, 'not paid, not Meta');
   assert.equal(paid.platform('LinkedIn', 'paid-social'), 'linkedin');
   assert.equal(paid.platform('google_ads', 'cpc'), 'google_ads');
   assert.equal(paid.platform('linkedin', 'qa'), null);

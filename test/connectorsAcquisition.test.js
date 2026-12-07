@@ -20,6 +20,9 @@ test('one test rule: explicit markers only, utm_content never decides', () => {
   // A/B piece names in utm_content are never tests
   assert.equal(t('meta', 'paid_social', 'latam_co_202611', 'p03_test_b'), false);
   assert.equal(channels.classify({ source: 'meta', medium: 'paid_social', campaign: 'latam_co_202611', content: 'p03_test_b' }), 'meta');
+  assert.equal(channels.classify({ source: 'an', medium: 'paid_social', campaign: 'latam_co_202611' }), 'meta');
+  assert.equal(channels.classify({ source: 'th', medium: 'paid_social', campaign: 'latam_co_202611' }), 'meta');
+  assert.equal(channels.classify({ source: 'an', medium: 'referral', campaign: 'latam_co_202611' }), 'other');
   assert.equal(channels.classify({ source: 'x', medium: 'y', campaign: 'qa-sync-1106' }), 'test');
 });
 
