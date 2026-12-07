@@ -310,7 +310,7 @@
     const win = loaded ? U.win(c.from, c.to) : U.monthName(state.month);
     return U.section('Where traffic and spend come from', `${win} · month to date, today included · the same rows as the daily report`, `<div class="grid-2">`
       + U.card({ title: 'Landing sessions by channel', sub: 'GA4 · go.think4ever.com · ad network when the campaign matches, otherwise utm_source', body: body(c.sessions, 'sessions', 'var(--series-a)', (v) => U.fmt(v), 'No landing sessions this month') })
-      + U.card({ title: 'Ads spend by platform', sub: 'Meta Ads · Google Ads · LinkedIn Ads is not connected', body: body(c.spend, 'spend', 'var(--series-b)', (v) => money(v), 'No ads spend this month') })
+      + U.card({ title: 'Ads spend by platform', sub: 'Meta Ads · Google Ads · LinkedIn Ads', body: body(c.spend, 'spend', 'var(--series-b)', (v) => money(v), 'No ads spend this month') })
       + '</div>');
   }
 
@@ -346,7 +346,7 @@
         { t: 'Link clicks', num: 1, f: (r) => U.fmt(r.clicks) },
         { t: 'CTR', num: 1, f: (r) => U.pct(r.ctr) },
         { t: 'Cost per click', num: 1, f: (r) => (r.cpc == null ? '<span class="text-muted">–</span>' : money(r.cpc)) },
-      ], rows) + '<p class="card-note">Meta reports the country where the ad was shown. Clicks are link clicks, not the outbound clicks of the campaign funnel. LinkedIn Ads is not connected, so there is no LinkedIn country split.</p>';
+      ], rows) + '<p class="card-note">Meta reports the country where the ad was shown. Clicks are link clicks, not the outbound clicks of the campaign funnel. LinkedIn Ads is synced by campaign, without countries, so it has no country split here.</p>';
     return U.card({ title: 'Meta Ads by country', sub: `${U.win(from, to)} · where the ads were shown · sorted by spend`, body: fold('meta-country', `Open Meta Ads by country${rows && rows.length ? ` · ${U.fmt(rows.length)} countries` : ''}`, body) });
   }
 
