@@ -109,6 +109,11 @@ label { font: 500 12px var(--font-body); color: var(--color-text-secondary); }
 .btn-secondary:hover { background: var(--hover); }
 .btn-ghost { background: transparent; color: var(--color-text-secondary); }
 .btn-ghost:hover { background: var(--hover); color: var(--color-text); }
+/* Top and bottom content and Rocket posts (views/social.js): Preview next to a post and the LinkedIn embed it opens. */
+.post-preview { background: none; border: 0; margin-left: 8px; padding: 0; font: 600 12px var(--font-body); color: var(--color-text-secondary); text-decoration: underline; cursor: pointer; }
+.post-preview:hover { color: var(--color-text); }
+.post-preview-row td { background: var(--hover); }
+.post-preview-row iframe { display: block; max-width: 100%; border: 0; border-radius: var(--radius-md); background: #fff; }
 .btn-danger { background: var(--soft-error); color: var(--color-error); border-color: rgba(248,113,113,.3); }
 .btn-danger:hover { border-color: rgba(248,113,113,.5); }
 .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-background), 0 0 0 4px var(--color-primary); }
