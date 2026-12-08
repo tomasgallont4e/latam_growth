@@ -165,6 +165,8 @@
   // "Of which LATAM" = the plan's countries (the 11 markets saved in Targets).
   // Goal per month: the LATAM Sign-ups target saved in Targets for that month (total_signups, else
   // platform_signups); without one, the 500K plan (goalPlan.verified_users). goalSource tells which.
+  // Since 2026-12-08 the goal is the overall one: LATAM's plus each other campaign's accounts goal in Targets
+  // (December 2026: 500K + Rocket 15K + Lovable 100K = 615K). latamGoal and campaignGoals keep the parts.
   // prev = External accounts in the SAME days of the previous month (e.g. Nov 1–12 vs Oct 1–12).
   const prevMonthId = (m) => { const [y, mo] = m.split('-').map(Number); return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; };
   const goalExternal = (r) => r.dim === 'account_type' && r.dim_value !== 'Internal';
@@ -185,7 +187,11 @@
     const plan = (S.data && S.data.goalPlan) || {};
     const fromTargets = A.targets && typeof A.targets.signupGoal === 'function' ? A.targets.signupGoal(month) : null;
     const planGoal = Number(plan.verified_users) > 0 ? Number(plan.verified_users) : null;
-    const goal = fromTargets ? fromTargets.value : planGoal;
+    const latamGoal = fromTargets ? fromTargets.value : planGoal;
+    const campaignGoals = latamGoal && A.targets && typeof A.targets.accountGoal === 'function'
+      ? ((A.channels && A.channels.CAMPAIGNS) || []).filter((c) => c.utm).map((c) => { const t = A.targets.accountGoal(month, c.name); return t ? { name: c.name, value: t.value } : null; }).filter(Boolean)
+      : [];
+    const goal = latamGoal ? latamGoal + campaignGoals.reduce((s, x) => s + x.value, 0) : null;
     const goalSource = fromTargets ? 'targets' : planGoal ? 'default' : null;
     const goalKey = fromTargets ? fromTargets.key : planGoal ? 'verified_users' : null;
     const start = `${month}-01` < LAUNCH ? LAUNCH : `${month}-01`;
@@ -194,7 +200,7 @@
       .filter((s) => s.source === 'posthog' && s.key === 'account_coverage' && s.from <= start && s.rows && s.rows[0] && s.rows[0].available === true)
       .reduce((max, s) => (s.to > max ? s.to : max), '');
     const to = covTo ? [end, U.today(), covTo].sort()[0] : null;
-    const base = { month, from: start, to: to && to >= start ? to : null, goal, goalSource, goalKey, value: null, latam: null, latamShare: null, ratio: null, prev: null };
+    const base = { month, from: start, to: to && to >= start ? to : null, goal, latamGoal, campaignGoals, goalSource, goalKey, value: null, latam: null, latamShare: null, ratio: null, prev: null };
     if (!to || to < start || !D.covered('posthog', 'account_coverage', start, to)) {
       return { ...base, status: 'pending', reason: 'Account coverage unavailable for this month; not zero.' };
     }

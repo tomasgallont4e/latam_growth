@@ -137,7 +137,7 @@ test('metric corrections preserve the goal, channel and conversion charts', () =
   A.S.data.metrics = [metric('hubspot', 'sessions', 10, 'direct')];
   A.S.data.events = [{ kind: 'form_signup', date, internal: false }];
   const overview = A.views.overview.render(), conversion = A.views.conversion.render();
-  assert.match(overview, /LATAM 500K goal/);
+  assert.match(overview, /Overall goal/);
   assert.match(overview, /sign-ups once per person/);
   assert.match(conversion, /Sign-ups/);
   assert.doesNotMatch(overview + conversion, /Confirmed accounts created/);
@@ -412,7 +412,7 @@ test('audited 4 CRM + 34 PostHog case never claims 38 verified accounts or 850% 
   assert.equal(A.D.ga().rate, 508 / 1752);
   const conversion = A.views.conversion.render(), overview = A.views.overview.render();
   assert.match(conversion, /29\.0%/);
-  assert.match(overview, /LATAM 500K goal · .*Monthly · .*sign-ups once per person \(first account_created or \$identify/);
+  assert.match(overview, /Overall goal · .*Monthly · .*sign-ups once per person \(first account_created or \$identify/);
   assert.doesNotMatch(conversion + overview, /850|72\.1%|35\.6%|38 sign-ups|Direct Platform Sign-ups/);
   assert.doesNotMatch(conversion, /Weakest step|drop-off<|continue</);
   A.S.exInt = false;
@@ -501,7 +501,7 @@ test('Overview opens with the 500K goal strip and section links, without the old
   const html = A.views.overview.render();
   assert.doesNotMatch(html, /overview-key-card|People on the landing|three key numbers/);
   assert.match(html, /class="card ov-status"/);
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /Monthly history/);
   assert.ok(html.indexOf('ov-status') < html.indexOf('Funnel · 7 steps') && html.indexOf('Funnel · 7 steps') < html.indexOf('ov-trend-card'), 'goal strip, then the funnel, then the daily chart');
   assert.doesNotMatch(html, /class="axis-pct"|\(right axis\)/, 'no right % axis on the Overview chart');
@@ -1237,7 +1237,7 @@ test('Overview sign-up goal stays on first identify and outcomes are separate', 
   A.S.data.goalPlan = require('../lib/targets').DEFAULT_PLAN;
   const html = A.views.overview.render();
   assert.equal(A.D.signups(), 21);
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /sign-ups once per person/);
   assert.match(html, /data-go="product"/);
   assert.match(html, /sign-ups once per person \(first account_created or \$identify/);
@@ -1552,7 +1552,7 @@ test('Overview offers drilldowns, the 7-step funnel with a country selector, and
   const A = dashboard();
   A.S.data.goalPlan = require('../lib/targets').DEFAULT_PLAN;
   const html = A.views.overview.render();
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /data-go="targets"/);
   assert.match(html, /data-go="acquisition"/);
   assert.match(html, /data-go="conversion"/);

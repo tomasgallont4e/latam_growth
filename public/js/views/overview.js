@@ -1,5 +1,6 @@
 'use strict';
-/* Overview: opens with the MONTHLY 500K goal strip for the global top-bar Month (memory #141), then the
+/* Overview: opens with the MONTHLY overall goal strip (LATAM's 500K plus each campaign's goal in Targets) for the
+   global top-bar Month (memory #141), then the goal per campaign, the
    7-step funnel with a country selector, the assistant, the last two complete periods compared, and the
    daily sign-ups vs goal chart with a collapsible monthly history. The funnel uses the same step definitions as the Executive
    campaign funnel (lib/campaignFunnel.js, docs/executive-campaign-funnel.md). Its steps come from
@@ -89,7 +90,13 @@
     const cum = g && g.cumulative != null ? U.fmt(g.cumulative) : 'Pending';
     return `This month: ${cur} · Cumulative since launch: ${cum}`;
   };
-  A.goalSourceText = (g) => (g && g.goalSource === 'targets' ? 'Goal from Targets' : g && g.goalSource === 'default' ? 'Default 500K plan' : '');
+  // Where the goal comes from. The overall goal (2026-12-08) lists its parts: LATAM's, then each campaign's from Targets.
+  A.goalSourceText = (g) => {
+    const latam = g && g.goalSource === 'targets' ? 'Goal from Targets' : g && g.goalSource === 'default' ? 'Default 500K plan' : '';
+    if (!latam || !g.campaignGoals || !g.campaignGoals.length) return latam;
+    const fmt = A.ui.fmt;
+    return `LATAM ${fmt(g.latamGoal)} ${g.goalSource === 'targets' ? 'from Targets' : 'from the 500K plan'} + ${g.campaignGoals.map((x) => `${x.name} ${fmt(x.value)}`).join(' + ')} from Targets`;
+  };
 
   // Sign-ups vs the 500K goal for one Month: daily cumulative Accounts created (D.goalDaily, same
   // number as the goal card), required pace and the 100% goal line. Shared with Executive.
@@ -187,7 +194,7 @@
       !g.goal ? 'No monthly goal saved in Targets.' : `${loaded ? `${U.esc(C.sharePct(g.value / g.goal))} reached · ` : ''}${U.esc(A.goalSourceText(g))}`);
     const def = 'Monthly · External accounts created, sign-ups once per person (first account_created or $identify, all hosts, all countries) · internal accounts always excluded · America/Bogota';
     const cells = byRange ? [periodCell, monthCell, cumCell, prevCell, goalCell] : [monthCell, periodCell, cumCell, prevCell, goalCell];
-    return `<section class="card ov-status" aria-label="${U.esc(`LATAM 500K goal · ${mName}`)}"><div class="ov-status-head"><span class="ov-status-title">LATAM 500K goal · ${U.esc(mName)}<span class="ov-status-def" title="${U.esc(def)}">${U.icon('circle-info')}<span class="sr-only">${U.esc(def)}</span></span></span>`
+    return `<section class="card ov-status" aria-label="${U.esc(`Overall goal · ${mName}`)}"><div class="ov-status-head"><span class="ov-status-title">Overall goal · ${U.esc(mName)}<span class="ov-status-def" title="${U.esc(def)}">${U.icon('circle-info')}<span class="sr-only">${U.esc(def)}</span></span></span>`
       + `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button></div><div class="ov-status-row${byRange ? ' is-range' : ''}">${cells.join('')}</div></section>`;
   }
 
@@ -354,7 +361,7 @@
         withReg: startsReady ? Math.min(n, D.sum('posthog', 'ph_signup_starts_reg', notInternal, from, to)) : null, landingStarts: landingStarts(from, to, scope), note: 'Sign-up coverage unavailable; not zero' });
     }
     // 5. Accounts created (memory #134: External first account_created or $identify, all hosts, internal excluded).
-    // The 500K goal at the top still counts every account (D.goalAccounts); only this funnel leaves Rocket out.
+    // The overall goal at the top still counts every account (D.goalAccounts); only this funnel leaves Rocket out.
     const covered = D.covered('posthog', 'account_coverage', from, to);
     const accountsOut = covered ? rocketOut('ph_accounts_utm', 'account_utm_coverage') : null;
     const accounts = !covered ? null : all
@@ -640,7 +647,7 @@
     });
     const who = people.length ? `the people whose first-touch campaign starts with from-rocket or from-lovable in steps 4 to 7 (${people.join(', ')})` : '';
     if (!landing && !who) return '';
-    return `<p class="card-note">Rocket and Lovable have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The 500K goal above still counts every account.</p>`;
+    return `<p class="card-note">Rocket and Lovable have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The overall goal above still counts every account.</p>`;
   }
   // The campaign the funnel reads (2026-12-08, Growth Dashboard): every campaign together (default), LATAM alone, or one
   // campaign with its own tab (A.campaignFunnel, views/campaign.js). The choice is kept for the visit (A.S.overviewCampaign).
@@ -703,7 +710,7 @@
   // LATAM = this funnel read for LATAM alone, with LATAM's own ad rows (D.paidTotals); Rocket and Lovable = their tabs'
   // numbers (A.campaignTotals, views/campaign.js). Ad spend and impressions are paid only, in US dollars.
   // Goal per campaign (asked 2026-12-08): accounts created in the Month by each campaign against its monthly goal.
-  // LATAM's goal is the strip's (Targets, else the 500K plan); Rocket and Lovable read the accounts goal saved in Targets
+  // LATAM's goal is its part of the strip's (Targets, else the 500K plan); Rocket and Lovable read the accounts goal saved in Targets
   // with the campaign as the level (A.targets.accountGoal). Accounts = step 5 of each campaign's funnel
   // (A.campaignFunnel): External people whose first-touch campaign is the campaign's; LATAM = no Rocket or Lovable
   // campaign, no UTM included. A campaign that starts inside the Month counts, and paces, from its start day.
@@ -717,8 +724,8 @@
     const cards = A.channels.CAMPAIGNS.map((c) => {
       const go = c.key === 'latam' ? 'executive' : `${c.key}/executive`;
       const saved = c.key === 'latam' ? null : T && T.accountGoal ? T.accountGoal(month, c.name) : null;
-      const goal = c.key === 'latam' ? g.goal : saved ? saved.value : null;
-      const goalText = c.key === 'latam' ? `${A.goalSourceText(g) || 'No goal saved'} · the strip above counts every campaign, this card LATAM only` : saved ? `Goal from Targets · level ${c.name}` : 'No goal saved in Targets';
+      const goal = c.key === 'latam' ? g.latamGoal : saved ? saved.value : null;
+      const goalText = c.key === 'latam' ? `${g.goalSource === 'targets' ? 'Goal from Targets · level LATAM' : g.goalSource === 'default' ? 'Default 500K plan' : 'No goal saved'} · part of the overall goal above` : saved ? `Goal from Targets · level ${c.name} · part of the overall goal above` : 'No goal saved in Targets';
       const from = c.start > first ? c.start : first;
       const upcoming = from > today || from > last;
       const steps = !upcoming && from <= to ? A.campaignFunnel(c.key, from, to) : null;
@@ -779,7 +786,7 @@
     const links = `<nav class="ov-links" aria-label="Open a detailed view">${[['acquisition', 'Acquisition', 'bullhorn'], ['conversion', 'Conversion', 'filter'], ['product', 'Product usage', 'cubes'], ['executive', 'Executive', 'chart-line']].map(([go, label, icon]) => `<button class="btn btn-ghost btn-sm" type="button" data-go="${go}">${U.icon(icon)} ${U.esc(label)}</button>`).join('')}</nav>`;
     // Order: the Month in one strip, the funnel, what to do, the period comparison, then the daily chart.
     const goals = campaignGoalsCard();
-    return U.section('Overview', 'Accounts created against the goal for the month picked at the top. The goal comes from Targets, or from the 500K plan when Targets has none. Bogotá time.', statusCard(), links)
+    return U.section('Overview', 'Accounts created against the overall goal for the month picked at the top: the LATAM goal (Targets, else the 500K plan) plus the goal of each campaign in Targets. Bogotá time.', statusCard(), links)
       + (goals ? U.section('Goal per campaign', `Accounts created in ${U.esc(U.monthName(S.goalMonth))} by LATAM, Rocket and Lovable against each monthly goal (Targets)`, goals) : '')
       + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket and Lovable.', campaignsCard(from, to))
       + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))

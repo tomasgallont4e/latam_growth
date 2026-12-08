@@ -194,7 +194,7 @@ test('Overview leaves Rocket people out of LATAM steps 4 to 7, and the two funne
   const html = A.views.overview.render();
   // No go-host sessions in this fixture, so the note has only the people part.
   assert.ok(html.includes('are left out of LATAM: the people whose first-touch campaign starts with from-rocket or from-lovable in steps 4 to 7 (12 started sign-up, 10 accounts created, 2 logins, 3 projects).'));
-  assert.ok(html.includes('The 500K goal above still counts every account.'));
+  assert.ok(html.includes('The overall goal above still counts every account.'));
   // Before a split is synced, the step keeps Rocket people and says so, instead of guessing.
   A.S.data.snapshots = A.S.data.snapshots.filter((x) => x.key !== 'signup_start_utm_coverage')
     .map((x) => (x.key === 'product_usage' ? covered('posthog', 'product_usage') : x));
