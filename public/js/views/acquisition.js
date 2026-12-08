@@ -83,7 +83,7 @@
         { t: 'Accounts ÷ sessions', num: 1, f: (r) => (acc && gaReady && r.sessions ? U.pct(r.accounts / r.sessions) : dash) },
         { t: 'Verified', num: 1, f: (r) => (ver ? U.fmt(r.verified) : dash) },
         { t: 'Avg. time on site', num: 1, f: (r) => (gaReady && r.timed ? U.duration(r.seconds / r.timed) : dash) },
-      ], pieceRows.slice(0, PIECES_SHOWN)) + piecesNote : select + U.empty('No piece with a utm_content in these dates', `Pieces show here when a visit or an account carries utm_content. ${attrNote}`) });
+      ], [...pieceRows.slice(0, PIECES_SHOWN), ...pieceRows.slice(PIECES_SHOWN).filter((r) => setUp.has(pieceKey(r)))]) + piecesNote : select + U.empty('No piece with a utm_content in these dates', `Pieces show here when a visit or an account carries utm_content. ${attrNote}`) });
   };
 
   function acquired(U, C, D, S) {

@@ -256,6 +256,14 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   assert.ok(!A.views['campaign-acquisition'].render().includes('card pieces'));
   // 2 pieces with visits, plus the 2 Reddit pieces set up in CAMPAIGNS (from-rocket-reddit) that have none yet.
   assert.match(pieces, /4 pieces · Rocket UTMs only \(campaign from-rocket…\) · GA4 sessions/);
+  // Set-up pieces show even past the first 30 rows.
+  {
+    const B = dashboard(); fixture(B);
+    B.S.data.snapshots.find((x) => x.key === 'utm_attribution').rows.push(...Array.from({ length: 35 }, (_, i) => piece('google', 'cpc', 'from-rocket-search-en', `bulk-${i}`, 1)));
+    const many = card(rocketTabs(B));
+    assert.match(many, /image-en-continue<\/code>/);
+    assert.match(many, /image-en-switch<\/code>/);
+  }
   for (const p of ['image-en-continue', 'image-en-switch']) assert.match(rowOf(pieces, p), /set up · no visits yet.*from-rocket-reddit.*reddit \/ paid_social<\/td><td class="td-num">0<\/td>/);
   // The Google ad: 20 sessions at 50%, 6 accounts of Dec 3 (the Nov 1 ones are outside the dates) are 30% of them, 2 verified.
   assert.match(rowOf(pieces, 'RKT_A'), /google \/ cpc<\/td><td class="td-num">20<\/td><td class="td-num">50\.0%<\/td><td class="td-num">6<\/td><td class="td-num">30\.0%<\/td><td class="td-num">2<\/td>/);
