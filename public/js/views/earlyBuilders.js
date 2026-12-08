@@ -1,5 +1,5 @@
 'use strict';
-/* Early Builders (2026-12-08): the Developer Network program, brought in from its own dashboard (think4ever project
+/* Developer Program (2026-12-08; shown as Early Builders until the same day): the Developer Network program, brought in from its own dashboard (think4ever project
    290) as a sidebar group with four tabs: Overview (the close target of 200 verified accounts), Enrollment (the funnel
    and the invitation emails), Emails (the builder email journey) and Builders (one row per member).
    lib/earlyBuilders.js reads the data in the HubSpot sync and counts it with the Early Builders rules (lib/ebCore.js):
@@ -36,8 +36,8 @@
   function waiting() {
     const U = A.ui;
     const s = summary();
-    const why = s && s.available === false ? s.reason : 'Early Builders was added on Dec 8, 2026. Its numbers arrive with the next HubSpot sync.';
-    return U.section('Early Builders', 'The Developer Network program, brought in from its own dashboard.', U.card({ title: 'No Early Builders data yet', body: U.empty('Waiting for the HubSpot sync', U.esc(why), 'seedling') }));
+    const why = s && s.available === false ? s.reason : 'The Developer Program was added on Dec 8, 2026. Its numbers arrive with the next HubSpot sync.';
+    return U.section('Developer Program', 'The Developer Network program, brought in from its own dashboard.', U.card({ title: 'No Developer Program data yet', body: U.empty('Waiting for the HubSpot sync', U.esc(why), 'seedling') }));
   }
   // Why a piece is missing, in plain words, for the notes under a card.
   function coverageNotes(s) {
@@ -92,7 +92,7 @@
       by.set(k, (by.get(k) || 0) + 1);
     }
     const signups = U.card({ title: 'Sign-ups by day', sub: `${U.win(S.from, S.to)} · DN sign-up date of each member`,
-      body: C.stacked({ dates: range, keys: [{ name: 'Paid media (Gmail Ads)', color: PAID }, { name: 'Other channels', color: OTHER }], value: (d, i) => by.get(`${d}|${i}`) || 0, label: 'Early Builders sign-ups by day' }) });
+      body: C.stacked({ dates: range, keys: [{ name: 'Paid media (Gmail Ads)', color: PAID }, { name: 'Other channels', color: OTHER }], value: (d, i) => by.get(`${d}|${i}`) || 0, label: 'Developer Program sign-ups by day' }) });
     const total = (s.signupChannels || []).reduce((n, c) => n + c.count, 0);
     const channels = U.card({ title: 'Sign-ups by channel', sub: `${U.fmt(total)} members with a DN channel · program to date`,
       body: C.hbars((s.signupChannels || []).map((c) => ({ name: c.label, value: c.count, color: CHANNEL_COLOR[c.key] || 'var(--ch-other)' })), total) });
@@ -128,7 +128,7 @@
       { name: 'Account created', n: n('accountCreated'), src: 'HubSpot members' },
       { name: 'Account verified', n: n('accountVerified'), src: 'HubSpot members' },
       { name: 'Used credits', n: n('creditsUsed'), src: 'HubSpot members' },
-    ], 'Early Builders funnel');
+    ], 'Developer Program funnel');
     const cross = step(s, 'formToVerified');
     const crossTile = U.kpiRow([
       cross.pending
@@ -263,10 +263,10 @@
     });
   }
 
-  A.views['eb-overview'] = { title: 'Early Builders · Overview', render: overview };
-  A.views['eb-enrollment'] = { title: 'Early Builders · Enrollment', render: enrollment };
-  A.views['eb-emails'] = { title: 'Early Builders · Emails', render: emails };
-  A.views['eb-builders'] = { title: 'Early Builders · Builders', render: buildersView, mount: mountBuilders };
+  A.views['eb-overview'] = { title: 'Developer Program · Overview', render: overview };
+  A.views['eb-enrollment'] = { title: 'Developer Program · Enrollment', render: enrollment };
+  A.views['eb-emails'] = { title: 'Developer Program · Emails', render: emails };
+  A.views['eb-builders'] = { title: 'Developer Program · Builders', render: buildersView, mount: mountBuilders };
   // For tests.
   A.earlyBuilders = { summary, builders, filtered, ST };
 })(window.App);

@@ -6,7 +6,7 @@
    campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
    and Landing of every campaign, LATAM included, are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
    campaign (A.S.campaign). The Sign-up form tab left the dashboard on 2026-12-08; #form opens Overview.
-   Programs (2026-12-08): Early Builders is a fixed group in index.html (data-program="eb") whose tabs are #eb-overview,
+   Programs (2026-12-08): the Developer Program (shown as Early Builders until the same day) is a fixed group in index.html (data-program="eb") whose tabs are #eb-overview,
    #eb-enrollment, #eb-emails and #eb-builders (views/earlyBuilders.js). Its group opens when one of its tabs is open. */
 (function (A) {
   const SECTIONS = [
@@ -22,7 +22,7 @@
   A.SECTIONS = SECTIONS;
   const LATAM_TABS = new Set(SECTIONS.map((s) => s.key));
   const SHARED = new Set(['product', 'pages', 'targets']); // LATAM views that read A.S.campaign
-  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', anything: 'anything/executive', createanything: 'anything/executive', 'create-anything': 'anything/executive', latam: 'executive', form: 'overview', eb: 'eb-overview', 'early-builders': 'eb-overview' };
+  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', anything: 'anything/executive', createanything: 'anything/executive', 'create-anything': 'anything/executive', latam: 'executive', form: 'overview', eb: 'eb-overview', 'early-builders': 'eb-overview', 'developer-program': 'eb-overview' };
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeNav = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };
