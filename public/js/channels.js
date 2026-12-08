@@ -14,6 +14,9 @@
 // that starts with from-rocket (from-rocket-search-en since 2026-12-03, from-rocket-search-es from 2026-12-09;
 // from_rocket is accepted too) and are their own channel, Rocket · Google Search, instead of Other UTM.
 // Fixed on 2026-12-03: the ads carry from-rocket-search-en, so an exact match on from-rocket left them in Other UTM.
+// Added on 2026-12-07: the Production-Readiness Report campaign (launch 2026-12-14, no paid media) tags every link with a
+// campaign that starts with ready- (ready-lovable, ready-emergent, ready-rocket, ready-checklist, ready-report), from any
+// source and medium (reddit / post, email / organizer, linkedin / social…). It is its own channel, Readiness report.
 (function (root) {
   const LINKS = [
     { key: 'referral', source: 'equipo', medium: 'referral', campaign: 'developer-network' },
@@ -28,6 +31,8 @@
   const META_MEDIUMS = new Set(['paid_social', 'paid-social', 'paid', 'cpc', 'ppc']);
 // Every Rocket campaign (one per language or network): from-rocket, from-rocket-search-en, from_rocket_search_es…
 const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
+// Every Production-Readiness Report campaign: ready-lovable, ready-emergent, ready-rocket, ready-checklist, ready-report.
+const READY_CAMPAIGN = /^ready[-_](lovable|emergent|rocket|checklist|report)$/;
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
   // else, 'test' = left out.
   const CHANNELS = [
@@ -37,7 +42,8 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
     { key: 'rocket', label: 'Rocket · Google Search', rule: 'google / cpc / campaign starting from-rocket (from-rocket-search-en, from-rocket-search-es) · Google Search campaigns for Rocket.new users', group: 'general', platform: 'Google Ads' },
-    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads or Rocket', group: 'general' },
+    { key: 'ready', label: 'Readiness report · communities', rule: 'any source and medium / campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report · Production-Readiness Report campaign, no paid media', group: 'general' },
+    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket or the readiness report', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
   ];
@@ -68,6 +74,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
 
   // Rocket.new campaigns run worldwide, outside the LATAM program (also used by lib/latamScope.js on the server).
   function isRocketCampaign(campaign) { return ROCKET_CAMPAIGN.test(norm(campaign)); }
+  function isReadyCampaign(campaign) { return READY_CAMPAIGN.test(norm(campaign)); }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
@@ -75,6 +82,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     const hit = LINKS.find((l) => l.source === s && l.medium === m && l.campaign === c);
     if (hit) return hit.key;
   if (s === 'google' && m === 'cpc' && isRocketCampaign(c)) return 'rocket';
+    if (isReadyCampaign(c)) return 'ready';
     if (m === 'email' && DN_EMAIL_SOURCES.has(s)) return 'referral';
     if (m === 'influencer' && c === PROGRAM_CAMPAIGN) return 'influencer';
     if (META_SOURCES.has(s) && META_MEDIUMS.has(m)) return 'meta';
@@ -87,7 +95,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, classify, isRocketCampaign, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, classify, isRocketCampaign, isReadyCampaign, isTest, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);
