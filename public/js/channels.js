@@ -40,10 +40,11 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // 2026-12-10 on the same ad accounts as Rocket. Anything.com (from-anything…, go.think4ever.com/anything, added
   // 2026-12-08) is the campaign that brings anything.com users over to Think4Ever, built like Lovable: same ad accounts,
   // start assumed the same day. It also takes from-createanything and /createanything (Anything's former name).
+  // Reddit Ads (reddit_ads) added 2026-12-08 with from-rocket-reddit.
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
     { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
-      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket' },
+      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket' },
       // Pieces set up before they get traffic (2026-12-08, the Reddit ads the team sent): Results by piece lists them at 0
       // until a visit or an account carries their UTMs.
       pieces: [
@@ -51,10 +52,10 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
         { content: 'image-en-switch', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
       ] },
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utm: /^from[-_]lovable([-_]|$)/, landing: /^\/lovable(\/es)?\/?$/i, landingLabel: '/lovable and /lovable/es',
-      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable' } },
+      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' } },
     { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
       utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
-      sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything' } },
+      sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
