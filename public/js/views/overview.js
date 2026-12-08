@@ -13,6 +13,9 @@
     { label: 'Meta', match: (r) => A.channels.isMetaPaid(r) },
     { label: 'Google Ads', match: (r) => lower(r.source) === 'google' && lower(r.medium) === 'cpc' },
     { label: 'LinkedIn', match: (r) => lower(r.source) === 'linkedin' },
+    // Reddit ads (2026-12-08, from-rocket-reddit): reddit / paid_social. No Reddit Ads connector yet, so step 1 holds no
+    // Reddit impressions and its visits are kept apart from the step % (impressions: false).
+    { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impressions: false },
   ];
   // Origin of the other landing sessions (organic and other sources), first match wins.
   const ORIGINS = [
@@ -315,7 +318,7 @@
     // 2. Clicks to the landing (decided 2026-11-25): GA4 go.think4ever.com sessions whose UTM belongs to a campaign
     // network, test UTMs left out. Platform clicks stay in the channel table only: Meta reports about 5 outbound
     // clicks per session. Never split by country.
-    const visitsSrc = `GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn${all ? (latamOnly ? ' · without the campaign landings' : ' · every campaign landing') : ''}`;
+    const visitsSrc = `GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit${all ? (latamOnly ? ' · without the campaign landings' : ' · every campaign landing') : ''}`;
     const utmAll = all ? landingUtmRows(from, to, scope) : null;
     const utm = utmAll ? utmAll.filter((r) => !A.channels.isTest(r)) : null;
     const byChannel = utm ? CAMPAIGNS.map((c) => ({ label: c.label, n: add(utm.filter(c.match).map((r) => r.sessions)) })) : null;
@@ -326,8 +329,12 @@
     // posts, so step 1 does not hold them: the step % uses only the visits of these dates (pctN), and the share
     // from past ads is shown beside it.
     const orphans = utm ? channelRows(from, to, scope).filter((c) => c.noImpressions) : [];
-    const pastVisits = add(orphans.map((c) => c.sessions));
-    const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((c) => c.name), unit: 'visits', base: 'impressions' } : null;
+    // Networks with no impression source at all (Reddit) are kept apart the same way.
+    const uncounted = byChannel ? byChannel.filter((c, i) => CAMPAIGNS[i].impressions === false && c.n > 0) : [];
+    const pastVisits = add(orphans.map((c) => c.sessions)) + add(uncounted.map((c) => c.n));
+    const pastLabel = uncounted.length ? (orphans.length ? 'from earlier ads or networks with no impression count' : 'with no impression count') : undefined;
+    const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: [...orphans.map((c) => c.name), ...uncounted.map((c) => c.label)], unit: 'visits', base: 'impressions',
+      ...(pastLabel ? { label: pastLabel, pastName: `${orphans.length ? 'Earlier ads or no impression count' : 'No impression count'} · ${[...orphans.map((c) => c.name), ...uncounted.map((c) => c.label)].join(', ')}` } : {}) } : null;
     if (!all) steps.push(split('Clicks to the landing', visitsSrc));
     else steps.push({ name: 'Clicks to the landing', src: visitsSrc, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing UTM report does not cover these dates; not zero' });
     // 3. Landing sessions (GA4, go.think4ever.com only), test visits left out when the UTM report covers the window.

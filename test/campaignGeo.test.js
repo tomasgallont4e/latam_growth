@@ -146,7 +146,7 @@ test('Acquisition country table: one row per country for the campaign, sources n
   assert.ok(!html.includes('Canada'), 'dates outside the window stay out');
   assert.match(html, /<b>Total<\/b><\/td><td class="td-num">11,300<\/td>/);
   assert.match(html, /ads seen in 2 countries · 37 sessions · 0 accounts/);
-  assert.match(html, /PostHog has not sent countries yet/);
+  assert.match(html, /LinkedIn Ads, PostHog have not sent countries yet/);
   // Unknown keeps its own row even when more than 15 countries fold into "Other countries".
   A.S.data.metrics.push(...Array.from({ length: 16 }, (_, i) => m('ga4', 'ga_campaign_geo_sessions', `rocket|${['Chile', 'Peru', 'Spain', 'France', 'Italy', 'Japan', 'Kenya', 'Ghana', 'Nepal', 'Iraq', 'Oman', 'Qatar', 'Cuba', 'Fiji', 'Mali', 'Chad'][i]}`, 1)));
   const many = A.campaignGeo(rocket);
@@ -154,4 +154,37 @@ test('Acquisition country table: one row per country for the campaign, sources n
   assert.match(many, /<td class="">Unknown \(no location\)<\/td><td class="td-num">10,000<small>/);
   const empty = A.campaignGeo(A.channels.campaign('anything'));
   assert.match(empty, /No Anything\.com countries in these dates/);
+});
+
+test('Acquisition country layers: the picked layer orders the table and the bars, LinkedIn Ads joins the ad columns', () => {
+  const A = dashboard();
+  const rocket = A.channels.campaign('rocket');
+  A.S.data.metrics = [
+    m('meta', 'ad_impressions_campaign_geo', 'rocket|India', 900), m('meta', 'ad_clicks_campaign_geo', 'rocket|India', 4),
+    m('linkedin_ads', 'ad_impressions_campaign_geo', 'rocket|United States', 300), m('linkedin_ads', 'ad_clicks_campaign_geo', 'rocket|United States', 12), m('linkedin_ads', 'ad_spend_campaign_geo', 'rocket|United States', 20),
+    m('ga4', 'ga_campaign_geo_sessions', 'rocket|Egypt', 50), m('ga4', 'ga_campaign_geo_sessions', 'rocket|India', 5),
+  ];
+  const rowOrder = (html, names) => names.map((c) => html.indexOf(`<td class="">${c}</td>`));
+  const sorted = (a) => a.every((i) => i > 0) && [...a].sort((x, y) => x - y).join() === a.join();
+  // Default layer: impressions, with the LinkedIn impressions in the split column.
+  let html = A.campaignGeo(rocket);
+  assert.match(html, /data-geo-layer="impressions" aria-pressed="true"/);
+  assert.ok(sorted(rowOrder(html, ['India', 'United States', 'Egypt'])));
+  assert.match(html, /<td class="">United States<\/td><td class="td-num">300<small> · 25%<\/small><\/td>.*?<td class="td-num">0 · 0 · 300<\/td>/);
+  assert.match(html, /Ad impressions by country/);
+  // Clicks layer: the United States leads, and the split column shows clicks.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'clicks' : undefined);
+  html = A.campaignGeo(rocket);
+  assert.match(html, /data-geo-layer="clicks" aria-pressed="true"/);
+  assert.ok(sorted(rowOrder(html, ['United States', 'India', 'Egypt'])));
+  assert.match(html, /Top countries · Clicks/);
+  assert.match(html, /Google · Meta · LinkedIn \(clicks\)/);
+  // Sessions layer: Egypt leads.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'sessions' : undefined);
+  html = A.campaignGeo(rocket);
+  assert.ok(sorted(rowOrder(html, ['Egypt', 'India', 'United States'])));
+  assert.match(html, /data-geo-map data-geo-key="rocket" data-from="2026-12-01" data-to="2026-12-08" data-layer="sessions"/);
+  // A layer with nothing in the dates says so instead of drawing an empty map.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'accounts' : undefined);
+  assert.match(A.campaignGeo(rocket), /No accounts in these dates/);
 });

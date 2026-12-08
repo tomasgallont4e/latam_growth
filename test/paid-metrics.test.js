@@ -2158,7 +2158,7 @@ test('step 1 adds the organic LinkedIn page impressions and step 2 counts GA4 vi
   assert.equal(f.steps[1].step, 'Clicks to the landing');
   assert.equal(f.steps[2].value, 110, 'landing sessions leave out the 9 test visits');
   assert.match(html, /36% from campaigns · 64% organic and other sources/, 'step 3 splits the 110 non-test sessions: 40 from campaigns, 70 direct');
-  assert.equal(f.steps[1].source, 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · every campaign landing');
+  assert.equal(f.steps[1].source, 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit · every campaign landing');
   assert.deepEqual(f.steps[1].value, 40);
   assert.match(html, /<div class="funnel-detail" role="listitem"><details class="funnel-origin" id="ov-origin" open><summary><span class="fo-title">Where they came from<\/span><span class="fo-sum">40 campaign links · 70 other sources<\/span>/, 'step 3 opens where its sessions came from, in place');
   assert.match(html, /<li class="fo-row"><span class="fo-label">Campaign links \(step 2\)<\/span><span class="fo-n">40<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Meta<\/span><span class="fo-n">20<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Google Ads<\/span><span class="fo-n">15<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">LinkedIn<\/span><span class="fo-n">5<\/span><\/li>/, 'campaign links split by network when no visit comes from earlier ads');

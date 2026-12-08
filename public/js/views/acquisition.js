@@ -24,7 +24,7 @@
   // GA4 fills missing values with its own labels in brackets ((not set), (direct), (organic), (referral)), never a UTM.
   const realUtm = (v) => { const s = String(v == null ? '' : v).trim(); return !!s && !/^\(.*\)$/.test(s); };
   const lowUtm = (v) => String(v == null || v === '' ? '(not set)' : v).trim().toLowerCase();
-  A.piecesCard = ({ from, to, keep = () => true, scope = '', note = '', filter = null } = {}) => {
+  A.piecesCard = ({ from, to, keep = () => true, scope = '', note = '', filter = null, expected = [] } = {}) => {
     const U = A.ui, D = A.D, S = A.S, CH = A.channels;
     const title = 'Results by piece (utm_content)';
     const aFrom = from > ATTRIBUTION_FROM ? from : ATTRIBUTION_FROM;
@@ -39,7 +39,7 @@
     let pick = '', select = '';
     if (filter) {
       const names = new Map();
-      for (const r of [...gaRows, ...accRows, ...verRows]) if (realUtm(r.campaign) && !names.has(lowUtm(r.campaign))) names.set(lowUtm(r.campaign), String(r.campaign).trim());
+      for (const r of [...gaRows, ...accRows, ...verRows, ...expected]) if (realUtm(r.campaign) && !names.has(lowUtm(r.campaign))) names.set(lowUtm(r.campaign), String(r.campaign).trim());
       const stored = String(A.store(filter.key) || '').trim().toLowerCase();
       pick = names.has(stored) ? stored : '';
       if (names.size) {
@@ -56,6 +56,9 @@
       if (!pieceMap.has(k)) pieceMap.set(k, { content: r.content, campaign: r.campaign, source: r.source, medium: r.medium, sessions: 0, engaged: 0, accounts: 0, verified: 0, timed: 0, seconds: 0 });
       return pieceMap.get(k);
     };
+    // Pieces the campaign set up (CAMPAIGNS pieces) show at 0 until their first visit or account.
+    const setUp = new Set();
+    for (const e of expected) if (inPick(e)) { pieceOf(e); setUp.add(pieceKey(e)); }
     let noPieceSessions = 0, noPieceAccounts = 0;
     for (const r of gaRows) {
       if (!inPick(r)) continue;
@@ -71,7 +74,7 @@
     const piecesNote = `<p class="card-note">${note ? `${U.esc(note)} ` : ''}Each row is one utm_content (the piece or asset id) with its campaign, source and medium. GA4 sessions and engagement count visits that entered with that UTM; accounts and verified people come from PostHog, by each account's first-touch UTM (verified in the same days, like the tables above). The two sources are matched on the four UTM values, case ignored, not person by person, so accounts ÷ sessions compares totals. A piece with accounts but no GA4 sessions most likely lost its UTM before GA4 read it, or GA4 has not synced it yet.${S.exInt ? ' Tests are left out by the same rule as the rest of the dashboard, and so are pieces whose utm_content starts with qa-, test- or prueba-.' : ''} Rows with a campaign but no utm_content are not listed: ${gaReady ? `${U.fmt(noPieceSessions)} GA4 sessions` : 'GA4 sessions not loaded'} and ${acc ? `${U.fmt(noPieceAccounts)} accounts` : 'accounts not synced yet'}.${pieceRows.length > PIECES_SHOWN ? ` Top ${PIECES_SHOWN} of ${U.fmt(pieceRows.length)} pieces, by accounts.` : ''}${cut ? ' The GA4 report reached its row limit, so the oldest detail may be missing.' : ''} ${attrNote}</p>`;
     return U.card({ cls: 'pieces', title: `${title} · ${aWin}`, sub: `${U.fmt(pieceRows.length)} ${pieceRows.length === 1 ? 'piece' : 'pieces'}${scope ? ` · ${U.esc(scope)}` : ''} · GA4 sessions, then PostHog first-touch accounts and verified people · ${aWin}`, right: U.srcPill('ga4', 'utm_content'),
       body: !gaReady && !acc ? U.empty('Waiting for GA4 and PostHog', 'Pieces appear after the next GA4 and PostHog sync.') : pieceRows.length ? select + U.table([
-        { t: 'Piece (utm_content)', f: (r) => { const p = D.persona(r.content); return `<code>${U.esc(r.content)}</code>${p ? ` ${U.pill('info', p)}` : ''}`; } },
+        { t: 'Piece (utm_content)', f: (r) => { const p = D.persona(r.content); return `<code>${U.esc(r.content)}</code>${p ? ` ${U.pill('info', p)}` : ''}${setUp.has(pieceKey(r)) && !r.sessions && !r.accounts ? ` ${U.pill('neutral', 'set up · no visits yet')}` : ''}`; } },
         { t: 'Campaign', f: (r) => `<code>${U.esc(r.campaign)}</code>` },
         { t: 'Source / medium', f: (r) => `${U.esc(r.source)} / ${U.esc(r.medium)}` },
         { t: 'GA4 sessions', num: 1, f: (r) => (gaReady ? U.fmt(r.sessions) : dash) },

@@ -159,7 +159,7 @@
     const pastVisits = add(orphans.map((x) => x.n));
     const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((x) => x.label), unit: 'visits', base: 'impressions',
       label: 'with no impression count', nowLabel: 'from channels in step 1', nowName: `Channels with impressions in step 1${nowNets.length ? ` · ${nowNets.join(', ')}` : ''}`, pastName: `No impression count · ${orphans.map((x) => x.label).join(', ')}` } : null;
-    steps.push({ name: 'Clicks to the landing', src: `GA4 · sessions that entered on ${c.landingLabel} with the UTM of Meta Ads · Google Ads · LinkedIn`, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing report not synced yet; not zero' });
+    steps.push({ name: 'Clicks to the landing', src: `GA4 · sessions that entered on ${c.landingLabel} with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit`, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing report not synced yet; not zero' });
     // 3. Landing sessions: every session that entered on the campaign landing, whatever its origin, tests out.
     const onSite = K.onSiteFlags(visits, utmTotal, utm), lSrc = `GA4 · go.think4ever.com ${c.landingLabel}`;
     steps.push(utm ? { name: 'Landing sessions', src: lSrc, n: utmTotal, ...onSite } : { name: 'Landing sessions', src: lSrc, n: null, note: 'GA4 landing report not synced yet; not zero', ...onSite });
@@ -504,7 +504,7 @@
   const piecesKey = (c) => `t4e-growth-${c.key}-pieces-campaign`;
   const pieces = (c) => `<section class="section">${A.piecesCard({ from: A.S.from, to: A.S.to, keep: (r) => A.channels.isCampaign(c.key, r.campaign),
     scope: c.key === 'latam' ? 'LATAM UTMs only (not from-rocket, from-lovable or from-anything)' : `${c.name} UTMs only (campaign ${c.prefix}…)`,
-    note: c.key === 'latam' ? 'Only LATAM UTMs: every campaign that is not Rocket, Lovable or Anything.com.' : `Only ${c.name} UTMs: campaigns starting with ${c.prefix}, the ${c.name} channel.`, filter: { key: piecesKey(c), all: `All ${c.name} campaigns` } })}</section>`;
+    note: c.key === 'latam' ? 'Only LATAM UTMs: every campaign that is not Rocket, Lovable or Anything.com.' : `Only ${c.name} UTMs: campaigns starting with ${c.prefix}, the ${c.name} channel.`, filter: { key: piecesKey(c), all: `All ${c.name} campaigns` }, expected: c.pieces || [] })}</section>`;
 
   // Before the start day the tab says when it fills in, above whatever the sources already hold.
   function soon(c) {
@@ -527,7 +527,7 @@
     acquisition: (c, k) => soon(c)
       + A.ui.section(`Where ${c.name} visitors come from`, `${k.win} · every channel with ${c.key === 'latam' ? 'a LATAM campaign or no UTM' : `a ${A.ui.esc(c.prefix)} campaign`}, paid and organic, and the ads as configured`, k.channels)
       // Where the campaign is serving, by country (views/campaignGeo.js, 2026-12-08).
-      + (A.campaignGeo ? A.ui.section(`Where ${c.name} is serving`, `${k.win} · by country: where its ads were seen (Google Ads, Meta), where its visits came from (GA4) and where its accounts signed up (PostHog)`, A.campaignGeo(c)) : '')
+      + (A.campaignGeo ? A.ui.section(`Where ${c.name} is serving`, `${k.win} · by country, one layer at a time: where its ads were seen and clicked and where the money went (Google Ads, Meta, LinkedIn Ads), where its visits came from (GA4) and where its accounts signed up (PostHog)`, A.campaignGeo(c)) : '')
       + wrap(k.campaigns) + wrap(k.ads) + wrap(k.linkedin),
     conversion: (c, k) => soon(c)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, for the ${A.ui.esc(c.name)} landing`, k.funnel)
@@ -548,6 +548,7 @@
       select.closest('section.section').replaceWith(box.firstElementChild);
     });
     if (A.bindPosts) A.bindPosts(el, c.key);
+    if (A.campaignGeo && A.campaignGeo.bind) A.campaignGeo.bind(el, c);
   }
   const TITLES = { executive: 'Executive', acquisition: 'Acquisition', conversion: 'Conversion', social: 'Social and Paid', landing: 'Landing' };
   for (const [section, draw] of Object.entries(SECTIONS)) {

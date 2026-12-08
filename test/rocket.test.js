@@ -97,7 +97,7 @@ test('each step counts only Rocket: its ads, the /rocket landing and people whos
   const s = byName(A.rocketFunnel(FROM, TO));
   assert.equal(s.Impressions.n, 1000, 'Rocket ads only (here Google Search), not LATAM Google Ads or Meta');
   assert.equal(s['Clicks to the landing'].n, 53, '/rocket and /rocket/es with a campaign network UTM: Google 50 + LinkedIn 3; tests, / and /rocketship left out');
-  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3]]);
+  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 0]]);
   assert.equal(s['Clicks to the landing'].past.visits, 3, 'LinkedIn has no Rocket impressions in step 1');
   assert.equal(s['Clicks to the landing'].pctN, 50);
   assert.equal(s['Clicks to the landing'].past.label, 'with no impression count', 'LinkedIn has no Rocket LinkedIn ad and no Rocket page post in these dates');
@@ -254,7 +254,9 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   // Since 2026-12-08 Results by piece opens the campaign's Social and Paid tab; the channel table and the Google Ads campaigns are in Acquisition.
   assert.ok(A.views['campaign-social'].render().includes('card pieces'), 'in Social and Paid');
   assert.ok(!A.views['campaign-acquisition'].render().includes('card pieces'));
-  assert.match(pieces, /2 pieces · Rocket UTMs only \(campaign from-rocket…\) · GA4 sessions/);
+  // 2 pieces with visits, plus the 2 Reddit pieces set up in CAMPAIGNS (from-rocket-reddit) that have none yet.
+  assert.match(pieces, /4 pieces · Rocket UTMs only \(campaign from-rocket…\) · GA4 sessions/);
+  for (const p of ['image-en-continue', 'image-en-switch']) assert.match(rowOf(pieces, p), /set up · no visits yet.*from-rocket-reddit.*reddit \/ paid_social<\/td><td class="td-num">0<\/td>/);
   // The Google ad: 20 sessions at 50%, 6 accounts of Dec 3 (the Nov 1 ones are outside the dates) are 30% of them, 2 verified.
   assert.match(rowOf(pieces, 'RKT_A'), /google \/ cpc<\/td><td class="td-num">20<\/td><td class="td-num">50\.0%<\/td><td class="td-num">6<\/td><td class="td-num">30\.0%<\/td><td class="td-num">2<\/td>/);
   assert.match(rowOf(pieces, 'li-cmcomment'), /<td class="td-num">3<\/td><td class="td-num">66\.7%<\/td><td class="td-num">0<\/td><td class="td-num">0\.0%<\/td><td class="td-num">0<\/td>/);
@@ -265,7 +267,7 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   // Rocket rows with no utm_content: GA4 40 + 10 + 5 + 3 + 11 sessions and the 4 accounts with campaign only.
   assert.match(pieces, /Rows with a campaign but no utm_content are not listed: 69 GA4 sessions and 4 accounts\./);
   // The filter lists the Rocket campaigns only, all of them by default.
-  assert.match(pieces, /<select data-pieces-filter="t4e-growth-rocket-pieces-campaign" aria-label="Campaign"><option value="">All Rocket campaigns<\/option><option value="from-rocket">from-rocket<\/option><option value="from-rocket-search-en">from-rocket-search-en<\/option><\/select>/);
+  assert.match(pieces, /<select data-pieces-filter="t4e-growth-rocket-pieces-campaign" aria-label="Campaign"><option value="">All Rocket campaigns<\/option><option value="from-rocket">from-rocket<\/option><option value="from-rocket-reddit">from-rocket-reddit<\/option><option value="from-rocket-search-en">from-rocket-search-en<\/option><\/select>/);
   assert.doesNotMatch(pieces, / selected|NaN|undefined/);
   assert.equal(typeof A.views['campaign-social'].mount, 'function');
 
@@ -279,7 +281,7 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   assert.match(pieces, /not listed: 8 GA4 sessions and 4 accounts\./);
   // A stored campaign that is no longer there shows every Rocket piece.
   A.store = () => 'gone-campaign';
-  assert.match(card(rocketTabs(A)), /2 pieces/);
+  assert.match(card(rocketTabs(A)), /4 pieces/);
 });
 
 test('the Rocket tab lists the Rocket LinkedIn posts with their own Rank by, Show and preview', () => {
