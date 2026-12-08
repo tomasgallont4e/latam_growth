@@ -103,7 +103,7 @@ test('the Landing tab shows the same for LATAM only and sends Rocket campaigns t
   // 52 sessions: active (25×40 + 60×12) ÷ 52 = 33s, scroll 51%.
   assert.match(which, cells('launch_latam_202611', 52, '33s', '51%', '0%'));
   assert.doesNotMatch(which, /from-rocket-meta/);
-  assert.match(which, /Rocket \(from-rocket…\), Lovable \(from-lovable…\) and Create Anything \(from-createanything…\) campaigns are in their own campaign tabs: 900 sessions in these 72 hours/);
+  assert.match(which, /Rocket \(from-rocket…\), Lovable \(from-lovable…\) and Anything\.com \(from-anything…\) campaigns are in their own campaign tabs: 900 sessions in these 72 hours/);
   assert.match(which, /LATAM visitors by app and origin/);
   assert.match(which, cells('Instagram app', 40, '25s', '45%', '0%'));
   assert.match(which, cells('Chrome on mobile', 12, '60s', '70%', '0%'));

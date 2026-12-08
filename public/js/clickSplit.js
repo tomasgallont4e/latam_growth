@@ -27,7 +27,7 @@
   // Rocket.new Google Search campaigns (from-rocket…) run worldwide and are read apart from LATAM Google Ads
   // (lib/latamScope.js): their clicks are not in the Google Ads click metrics here, so their sessions and click
   // detail are left out too. Looked up when called: channels.js loads after this file in the browser.
-  // Since 2026-12-08 the same holds for every campaign other than LATAM (Rocket, Lovable and Create Anything) on every network: their
+  // Since 2026-12-08 the same holds for every campaign other than LATAM (Rocket, Lovable and Anything.com) on every network: their
   // clicks are read under their own source, so their sessions stay out of the LATAM pairs too.
   const isRocket = (campaign) => {
     const ch = typeof window !== 'undefined' && window.App && window.App.channels ? window.App.channels : require('./channels');

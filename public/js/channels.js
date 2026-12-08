@@ -37,17 +37,18 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // (landing, on the GA4 entry page, query string ignored); LATAM is everything no other campaign claims, untagged
   // visits included. sources = the names lib/latamScope.js and lib/connectors.js give each paid platform's rows of
   // that campaign, so its spend never adds to LATAM. Lovable (from-lovable…, go.think4ever.com/lovable) launches on
-  // 2026-12-10 on the same ad accounts as Rocket. Create Anything (from-createanything…, go.think4ever.com/createanything,
-  // added 2026-12-08) works like Lovable: same ad accounts, start assumed the same day.
+  // 2026-12-10 on the same ad accounts as Rocket. Anything.com (from-anything…, go.think4ever.com/anything, added
+  // 2026-12-08) is the campaign that brings anything.com users over to Think4Ever, built like Lovable: same ad accounts,
+  // start assumed the same day. It also takes from-createanything and /createanything (Anything's former name).
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
     { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
       sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket' } },
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utm: /^from[-_]lovable([-_]|$)/, landing: /^\/lovable(\/es)?\/?$/i, landingLabel: '/lovable and /lovable/es',
       sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable' } },
-    { key: 'createanything', name: 'Create Anything', product: 'Create Anything', icon: 'wand-magic-sparkles', start: '2026-12-10', prefix: 'from-createanything',
-      utm: /^from[-_]create[-_]?anything([-_]|$)/, landing: /^\/create-?anything(\/es)?\/?$/i, landingLabel: '/createanything and /createanything/es',
-      sources: { google_ads: 'google_ads_createanything', meta: 'meta_createanything', linkedin_ads: 'linkedin_ads_createanything' } },
+    { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
+      utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
+      sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
@@ -60,8 +61,8 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
     { key: 'rocket', label: 'Rocket · from-rocket', rule: 'any source / medium with a campaign starting from-rocket (from-rocket, from-rocket-search-en, from-rocket-search-es, from_rocket…) · Rocket.new users: Google Search ads, the /rocket landing, G2', group: 'general', platform: 'Google Ads' },
     { key: 'lovable', label: 'Lovable · from-lovable', rule: 'any source / medium with a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…) · Lovable users: ads and the /lovable landing', group: 'general' },
-    { key: 'createanything', label: 'Create Anything · from-createanything', rule: 'any source / medium with a campaign starting from-createanything (from-createanything, from-create-anything, from_createanything…) · Create Anything users: ads and the /createanything landing', group: 'general' },
-    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable or Create Anything', group: 'general' },
+    { key: 'anything', label: 'Anything.com · from-anything', rule: 'any source / medium with a campaign starting from-anything (from-anything, from-anything-search-en, from_anything, from-createanything…) · anything.com users moving to Think4Ever: ads and the /anything landing', group: 'general' },
+    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable or Anything.com', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
   ];
@@ -117,7 +118,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     const hit = LINKS.find((l) => l.source === s && l.medium === m && l.campaign === c);
     if (hit) return hit.key;
     if (isRocketCampaign(c)) return 'rocket';
-    // Every other campaign with its own section (Lovable, Create Anything…) is its own channel.
+    // Every other campaign with its own section (Lovable, Anything.com…) is its own channel.
     const own = campaignKey(c);
     if (own !== 'latam' && byKey[own]) return own;
     if (m === 'email' && DN_EMAIL_SOURCES.has(s)) return 'referral';

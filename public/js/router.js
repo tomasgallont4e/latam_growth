@@ -1,7 +1,7 @@
 'use strict';
 /* Hash router: one view module per sidebar item, swapped inside #view.
    Growth Dashboard (2026-12-08): the sidebar has Overview (every campaign together), then one group per campaign of
-   public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable, Create Anything since 2026-12-08) with the same tabs each, then Operate and Data.
+   public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable, Anything.com since 2026-12-08) with the same tabs each, then Operate and Data.
    Tabs: LATAM keeps its bare names (#executive, #acquisition…), so old links and saved tabs still open LATAM; the other
    campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
    and Landing of every campaign, LATAM included, are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
@@ -22,7 +22,7 @@
   A.SECTIONS = SECTIONS;
   const LATAM_TABS = new Set(SECTIONS.map((s) => s.key));
   const SHARED = new Set(['product', 'pages', 'targets']); // LATAM views that read A.S.campaign
-  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', createanything: 'createanything/executive', 'create-anything': 'createanything/executive', latam: 'executive', form: 'overview', eb: 'eb-overview', 'early-builders': 'eb-overview' };
+  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', anything: 'anything/executive', createanything: 'anything/executive', 'create-anything': 'anything/executive', latam: 'executive', form: 'overview', eb: 'eb-overview', 'early-builders': 'eb-overview' };
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeNav = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };

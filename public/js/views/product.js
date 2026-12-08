@@ -163,7 +163,7 @@
   function campaignScope(data) {
     const CH = A.channels, key = A.S.campaign || 'latam', c = CH.campaign(key) || CH.campaign('latam');
     const hasCampaign = !!(data.cov && data.cov.first_touch_campaign === true);
-    if (!hasCampaign) return { split: false, name: c.name, note: key === 'latam' ? 'Every portal account: this sync does not carry the first-touch campaign yet, so Rocket, Lovable and Create Anything accounts are included.' : `Waiting for the next PostHog sync to tell ${c.name} accounts apart; nothing is shown as ${c.name} yet.` };
+    if (!hasCampaign) return { split: false, name: c.name, note: key === 'latam' ? 'Every portal account: this sync does not carry the first-touch campaign yet, so Rocket, Lovable and Anything.com accounts are included.' : `Waiting for the next PostHog sync to tell ${c.name} accounts apart; nothing is shown as ${c.name} yet.` };
     const byDay = (keep) => {
       const out = new Map();
       for (const r of A.D.M()) {
@@ -181,7 +181,7 @@
       projects = data.projects.map((r) => (r.internal ? r : { ...r, projects: Math.max(0, (Number(r.projects) || 0) - (other.get(r.date) || 0)) }));
     } else projects = [...byDay((k) => k === key)].map(([date, n]) => ({ date, internal: false, projects: n }));
     const note = key === 'latam'
-      ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable and Create Anything accounts are in their own Product usage.'
+      ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable and Anything.com accounts are in their own Product usage.'
       : `${c.name} accounts: first-touch campaign starting ${c.prefix}. Projects are the PostHog projects of people with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
     return { split: true, name: c.name, accounts, projects, note };
   }

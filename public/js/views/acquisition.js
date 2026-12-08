@@ -96,7 +96,7 @@
         U.kpi({ label: 'Spend per paid account', source: 'Ads · PostHog', awaiting: 'PostHog' }),
       ]));
     }
-    // LATAM only (2026-12-08): the accounts whose first-touch campaign is Rocket, Lovable or Create Anything are in their own sections.
+    // LATAM only (2026-12-08): the accounts whose first-touch campaign is Rocket, Lovable or Anything.com are in their own sections.
     const otherUtm = (r) => r.dim === 'utm' && A.channels.isOtherCampaign(String(r.dim_value || '').split('|')[2]);
     const latamAccounts = (from, to) => D.sum('posthog', 'ph_accounts', external, from, to) - D.sum('posthog', 'ph_accounts_utm', otherUtm, from, to);
     const total = latamAccounts(S.from, S.to);
@@ -224,13 +224,13 @@
     const rs = attrOk ? D.paidStats(ROCKET, aFrom, aTo) : null;
     const googleOn = D.has('google_ads', 'ad_spend') || D.has(ROCKET, 'ad_spend');
     const zeroIfOn = (v) => (v == null && googleOn ? 0 : v);
-    // Since 2026-12-08 Rocket, Lovable and Create Anything have their own sections, so LATAM Acquisition no longer lists them.
+    // Since 2026-12-08 Rocket, Lovable and Anything.com have their own sections, so LATAM Acquisition no longer lists them.
     const showRocket = false && rs && aTo >= ROCKET_FROM;
     if (showRocket) {
       const gColor = (C.PLATFORMS.find((p) => p.key === 'google_ads') || {}).color || 'transparent';
       funnelRows.push({ key: ROCKET, name: 'Rocket · Google Search (outside LATAM)', color: gColor, spend: zeroIfOn(rs.spend), impressions: zeroIfOn(rs.impressions), clicks: zeroIfOn(rs.clicks), sessions: rs.sessions, forms: null, accounts: rocketAccounts, verified: rocketVerified });
     }
-    const rocketNote = showRocket ? ' Rocket · Google Search: the Rocket.new campaigns on the same Google Ads account (campaign starting from-rocket, google / cpc), which run worldwide. They are shown apart, not added to All paid or to LATAM spend, and the Google Ads row leaves out their sessions and accounts. Google Ads reports with a few hours of delay and syncs every 6 hours.' : attrOk ? ' Rocket, Lovable and Create Anything campaigns (from-rocket…, from-lovable…, from-createanything…) run on the same ad accounts and are left out of every row here: they have their own sections in the menu.' : '';
+    const rocketNote = showRocket ? ' Rocket · Google Search: the Rocket.new campaigns on the same Google Ads account (campaign starting from-rocket, google / cpc), which run worldwide. They are shown apart, not added to All paid or to LATAM spend, and the Google Ads row leaves out their sessions and accounts. Google Ads reports with a few hours of delay and syncs every 6 hours.' : attrOk ? ' Rocket, Lovable and Anything.com campaigns (from-rocket…, from-lovable…, from-anything…) run on the same ad accounts and are left out of every row here: they have their own sections in the menu.' : '';
     const n = (v) => (v == null ? '<span class="text-muted">–</span>' : U.fmt(v));
     const rate = (a, b, digits) => (a == null || !b ? '–' : U.pct(a / b, digits));
     const T = C.STEP_TARGETS;

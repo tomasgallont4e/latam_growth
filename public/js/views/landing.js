@@ -183,7 +183,7 @@
   // Since 2026-12-08 one scope per campaign (public/js/channels.js CAMPAIGNS): Lovable like Rocket, and LATAM = no campaign.
   const SCOPE = {
     latam: { name: 'LATAM', clarity: (c) => !A.channels.isOtherCampaign(c), ga: (campaign, page) => !(A.channels.isOtherCampaign(campaign) || A.channels.isOtherLanding(page)),
-      what: 'every campaign except Rocket (from-rocket…), Lovable (from-lovable…) and Create Anything (from-createanything…), untagged visits included', gaWhat: 'no from-rocket, from-lovable or from-createanything campaign and no entry on /rocket, /lovable or /createanything' },
+      what: 'every campaign except Rocket (from-rocket…), Lovable (from-lovable…) and Anything.com (from-anything…), untagged visits included', gaWhat: 'no from-rocket, from-lovable or from-anything campaign and no entry on /rocket, /lovable or /anything' },
   };
   for (const c of A.channels.CAMPAIGNS.filter((x) => x.key !== 'latam')) {
     SCOPE[c.key] = { name: c.name, clarity: (v) => A.channels.isCampaign(c.key, v), ga: (campaign, page) => A.channels.isCampaign(c.key, campaign) || A.channels.isCampaignLanding(c.key, page),
@@ -221,7 +221,7 @@
       { t: 'Active time', num: 1, f: (g) => secondsLabel(g.active) },
       { t: 'Scroll', num: 1, f: (g) => apiPct(g.scroll) },
       { t: 'Script errors', num: 1, f: (g) => apiPct(g.errors) },
-    ], mine.slice(0, 8))) + (rocketOut ? `<p class="card-note">Rocket (from-rocket…), Lovable (from-lovable…) and Create Anything (from-createanything…) campaigns are in their own campaign tabs: ${U.fmt(rocketOut)} sessions in these 72 hours.</p>` : '') });
+    ], mine.slice(0, 8))) + (rocketOut ? `<p class="card-note">Rocket (from-rocket…), Lovable (from-lovable…) and Anything.com (from-anything…) campaigns are in their own campaign tabs: ${U.fmt(rocketOut)} sessions in these 72 hours.</p>` : '') });
   }
   // GA4 sign-up steps on the landing (lib/connectors.js inapp_signup), people per day added up across days.
   const ATTEMPT = { google_clicked: 'google', signup_submitted: 'email', auth_completed: 'done' };
