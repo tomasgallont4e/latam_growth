@@ -53,6 +53,29 @@ test('Lovable campaigns are their own campaign, channel and source, apart from R
   assert.equal(campaignOfRow(rows[4]), null);
 });
 
+test('Create Anything campaigns are their own campaign, channel, landing and source, like Lovable (2026-12-08)', () => {
+  const { separateCampaigns, CAMPAIGN_SOURCES } = require('../lib/latamScope');
+  for (const c of ['from-createanything', 'from-create-anything-search-en', 'From_CreateAnything_Meta']) assert.equal(channels.campaignKey(c), 'createanything', c);
+  for (const c of ['from-createanythingx', 'from-create', 'createanything']) assert.equal(channels.campaignKey(c), 'latam', c);
+  assert.equal(channels.campaignKey('from-lovable'), 'lovable');
+  assert.equal(channels.landingKey('/createanything'), 'createanything');
+  assert.equal(channels.landingKey('/create-anything/es?utm_source=ig'), 'createanything');
+  assert.equal(channels.landingKey('/create'), 'latam');
+  assert.equal(channels.isOtherCampaign('from-createanything'), true);
+  assert.equal(channels.isCampaign('latam', 'from-createanything'), false);
+  // Its own channel, so PostHog first-touch accounts (accountOrigin = classify) land in its section.
+  assert.equal(channels.classify({ source: 'google', medium: 'cpc', campaign: 'from-createanything-search-en' }), 'createanything');
+  assert.equal(channels.label('createanything'), 'Create Anything · from-createanything');
+  const rows = [
+    { source: 'google_ads', metric: 'ad_spend', date: '2026-12-10', dim: 'campaign', dim_value: 'from-createanything-search-en', value: 40 },
+    { source: 'meta', metric: 'ad_spend', date: '2026-12-10', dim: 'campaign', dim_value: 'from-createanything-meta', value: 7 },
+    { source: 'linkedin_ads', metric: 'ad_spend', date: '2026-12-10', dim: 'campaign', dim_value: 'from-createanything-boost · Boost Post', value: 2 },
+  ];
+  assert.deepEqual(separateCampaigns(rows).map((r) => r.source), ['google_ads_createanything', 'meta_createanything', 'linkedin_ads_createanything']);
+  // Every source name fits ingest's 30 characters.
+  assert.ok(Object.values(CAMPAIGN_SOURCES.createanything).every((v) => /^[a-z0-9_]{2,30}$/.test(v)));
+});
+
 test('Executive LATAM spend leaves out the worldwide Rocket campaigns', async () => {
   const rows = {
     metric: [

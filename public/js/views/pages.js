@@ -46,14 +46,14 @@
     if (!D.has('ga4', 'ga_page_views') && !D.has('posthog', 'ph_page_views')) {
       return U.section('Most visited pages', sub, U.card({ title: 'No page data yet', body: U.empty('Waiting for the next GA4 and PostHog sync', 'The page report was added on Dec 7, 2026.') }));
     }
-    // One campaign at a time (2026-12-08), every campaign in the Rocket layout: Rocket and Lovable see the pages of their
+    // One campaign at a time (2026-12-08), every campaign in the Rocket layout: Rocket, Lovable and Create Anything see the pages of their
     // landing (go.think4ever.com/rocket…, /lovable…); LATAM sees every other go.think4ever.com page. The website and the
     // platform carry no campaign, so LATAM also lists them, in a card of their own.
     const CH = A.channels, key = S.campaign || 'latam', camp = CH.campaign(key), latam = key === 'latam';
     const onLanding = (p) => p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) !== 'latam';
     const all = pageRows(S.from, S.to).filter((p) => (latam ? !onLanding(p) : p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) === key));
     const land = latam ? all.filter((p) => p.site === 'go.think4ever.com') : all;
-    const where = latam ? 'go.think4ever.com without /rocket and /lovable' : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
+    const where = latam ? 'go.think4ever.com without /rocket, /lovable and /createanything' : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
     const views = land.reduce((n, p) => n + p.views, 0), secs = land.reduce((n, p) => n + p.seconds, 0);
     const link = (p) => (/:id|\(other pages\)/.test(p.path) ? `<code>${U.esc(p.path)}</code>` : `<a href="https://${U.esc(p.page.replace(/ .*$/, ''))}" target="_blank" rel="noopener">${U.esc(p.path)}</a>`);
     const cols = [
@@ -70,7 +70,7 @@
     const card = U.card({ cls: 'pages-card', title: `Pages of the ${camp.name} landing`, sub: `${U.fmt(land.length)} pages · ${U.fmt(views)} views · ${U.win(S.from, S.to)}`,
       body: land.length ? landTable : U.empty(`No views of ${latam ? where : camp.landingLabel} in these dates`, !latam && S.to < camp.start ? `The ${camp.name} campaign starts on ${U.dshort(camp.start)}.` : 'Widen the dates at the top.') });
     const head = latam
-      ? `${U.win(S.from, S.to)}. Every go.think4ever.com page that is not the Rocket or Lovable landing, from GA4. The website and the platform carry no campaign, so they are LATAM's too: they are listed below, from PostHog.`
+      ? `${U.win(S.from, S.to)}. Every go.think4ever.com page that is not the Rocket, Lovable or Create Anything landing, from GA4. The website and the platform carry no campaign, so they are LATAM's too: they are listed below, from PostHog.`
       : `${U.win(S.from, S.to)}. The ${camp.name} landing on go.think4ever.com, from GA4. The website and the platform carry no campaign, so they are in LATAM Pages.`;
     return U.section(`Most visited pages · ${camp.name}`, head, tiles) + `<section class="section">${card}</section>` + (latam ? sitesCard(all) : '');
   }

@@ -188,12 +188,12 @@ test('Overview leaves Rocket people out of LATAM steps 4 to 7, and the two funne
   assert.equal(latam.Logins.n, 2, 'the LATAM account and the one with no campaign');
   assert.equal(latam['Projects created'].n, 20);
   deepEqual(STEPS.map((k) => latam[k].rocketOut), [12, 10, 2, 3]);
-  for (const k of STEPS) assert.ok(latam[k].src.includes('without Rocket and Lovable'), k);
+  for (const k of STEPS) assert.ok(latam[k].src.includes('without Rocket, Lovable and Create Anything'), k);
   deepEqual(STEPS.map((k) => latam[k].n + rocket[k].n), [64, 50, 4, 23], 'LATAM + Rocket = every external person or project');
   assert.ok(latam['Started sign-up'].withReg <= latam['Started sign-up'].n);
   const html = A.views.overview.render();
   // No go-host sessions in this fixture, so the note has only the people part.
-  assert.ok(html.includes('are left out of LATAM: the people whose first-touch campaign starts with from-rocket or from-lovable in steps 4 to 7 (12 started sign-up, 10 accounts created, 2 logins, 3 projects).'));
+  assert.ok(html.includes('are left out of LATAM: the people whose first-touch campaign starts with from-rocket, from-lovable or from-createanything in steps 4 to 7 (12 started sign-up, 10 accounts created, 2 logins, 3 projects).'));
   assert.ok(html.includes('The overall goal above still counts every account.'));
   // Before a split is synced, the step keeps Rocket people and says so, instead of guessing.
   A.S.data.snapshots = A.S.data.snapshots.filter((x) => x.key !== 'signup_start_utm_coverage')
