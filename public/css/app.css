@@ -68,6 +68,19 @@ code { font: 500 12px var(--font-mono); background: var(--color-surface-2); bord
 .nav-item.active { background: var(--color-primary-soft); color: var(--color-text); }
 .nav-item.active::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--color-primary); }
 .nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary); }
+/* Campaign groups (2026-12-08, router.js drawNav): one folding group per campaign, its tabs indented under it. */
+.nav-group { margin-bottom: 2px; }
+.nav-group > summary { list-style: none; }
+.nav-group > summary::-webkit-details-marker { display: none; }
+.nav-group-head { font-weight: 600; color: var(--color-text); }
+.nav-group-name { flex: 1; min-width: 0; }
+.nav-group .nav-caret { width: auto; font-size: 10px; color: var(--color-text-muted); transition: transform .15s ease; }
+.nav-group[open] .nav-caret { transform: rotate(90deg); }
+.nav-group.has-active:not([open]) > .nav-group-head { background: var(--color-primary-soft); }
+.nav-group-items { margin: 2px 0 6px 14px; padding-left: 8px; border-left: 1px solid var(--color-border); }
+.nav-sub { padding: 6px 10px; font-size: 12.5px; }
+.ov-pickers { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.nav-tag { font: 600 10px var(--font-body); color: var(--color-text-muted); background: var(--hover); border-radius: 999px; padding: 2px 7px; }
 .sidebar-spacer { flex: 1; min-height: 16px; }
 .sidebar-foot { display: flex; align-items: center; gap: 8px; font: 500 11px var(--font-mono); color: var(--color-text-muted); padding: 10px 8px 0; }
 .live-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--color-success); box-shadow: 0 0 0 3px var(--soft-success); }
@@ -109,6 +122,11 @@ label { font: 500 12px var(--font-body); color: var(--color-text-secondary); }
 .btn-secondary:hover { background: var(--hover); }
 .btn-ghost { background: transparent; color: var(--color-text-secondary); }
 .btn-ghost:hover { background: var(--hover); color: var(--color-text); }
+/* Top and bottom content and Rocket posts (views/social.js): Preview next to a post and the LinkedIn embed it opens. */
+.post-preview { background: none; border: 0; margin-left: 8px; padding: 0; font: 600 12px var(--font-body); color: var(--color-text-secondary); text-decoration: underline; cursor: pointer; }
+.post-preview:hover { color: var(--color-text); }
+.post-preview-row td { background: var(--hover); }
+.post-preview-row iframe { display: block; max-width: 100%; border: 0; border-radius: var(--radius-md); background: #fff; }
 .btn-danger { background: var(--soft-error); color: var(--color-error); border-color: rgba(248,113,113,.3); }
 .btn-danger:hover { border-color: rgba(248,113,113,.5); }
 .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-background), 0 0 0 4px var(--color-primary); }
@@ -375,6 +393,8 @@ html[data-theme="light"] .chart-svg text.axis-pct { fill: #0891b2; }
 .funnel-verdict.is-compact .fv-pct, .funnel-verdict.is-compact .fv-target { font-size: 15px; }
 .funnel-verdict.is-compact .fv-head b { font-size: 11px; }
 .fv-note { justify-self: end; font: 500 12px var(--font-body); color: var(--color-text-muted); text-align: right; }
+/* Which two steps the box compares (charts.js verdictBox edge), first line of the box. */
+.fv-edge { order: -1; align-self: flex-start; font: 700 10.5px/1.2 var(--font-body); letter-spacing: .04em; text-transform: uppercase; opacity: .8; white-space: nowrap; }
 .funnel-conn .target { color: var(--color-text-muted); }
 .funnel-conn .target.is-met { color: var(--color-success, #16a34a); }
 .funnel-conn .target.is-below { color: var(--color-warning, #b45309); }
@@ -718,7 +738,10 @@ body[data-role="ads"] :is(#note-form, #csv-form, #source-form, [data-sync], [dat
   .funnel-conn { margin-left: 0; }
   .funnel.has-verdicts .funnel-step { grid-template-columns: 22px minmax(0,1fr) auto; }
   .funnel.has-verdicts .funnel-track, .funnel.has-verdicts .funnel-bar { order: 1; }
-  .funnel.has-verdicts .funnel-verdict, .funnel.has-verdicts .fv-note { order: 2; grid-column: 1 / -1; justify-self: stretch; }
+  /* On a phone the box that compares step k with the step above sits above step k, between the two steps it
+     compares, instead of under step k where it read as the next transition (2026-12-07). */
+  .funnel.has-verdicts .funnel-verdict { order: -1; grid-column: 1 / -1; justify-self: stretch; margin-bottom: 4px; }
+  .funnel.has-verdicts .fv-note { order: 2; grid-column: 1 / -1; justify-self: stretch; }
   .funnel.has-verdicts .funnel-count { min-width: 0; text-align: right; }
   .funnel.has-verdicts .awaiting-chip { white-space: normal; }
   .funnel.has-verdicts .funnel-count:has(.awaiting-chip) { order: 1; grid-column: 1 / -1; justify-content: flex-start; }
@@ -735,9 +758,6 @@ body[data-role="ads"] :is(#note-form, #csv-form, #source-form, [data-sync], [dat
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .top-actions { flex-wrap: wrap; }
 .topbar { height: auto; min-height: 72px; flex-wrap: wrap; }
-.range-field { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--color-text-muted); }
-.range-field input { width: 132px; min-width: 0; font-size: 12px; padding: 6px; }
-.top-actions .period-filter { width: 112px; min-width: 100px; }
 .funnel-controls { display: flex; flex-wrap: wrap; gap: 16px; padding: 0 20px 16px; }
 .funnel-controls label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .native-funnel { padding: 12px 20px 24px; }
@@ -792,9 +812,9 @@ body[data-role="ads"] :is(#note-form, #csv-form, #source-form, [data-sync], [dat
 .kpi-tile.under-review .kpi-value { color: var(--color-text-muted); }
 .pace-leading, .pace-met { color: var(--color-success); }
 .pace-trailing, .pace-missed { color: var(--color-error); }
-body[data-page="executive"] .range-field:not(.month-field),
-body[data-page="executive"] #period,
-body[data-page="executive"] .check-chip { display: none; }
+body[data-page="executive"] .range-field,
+body[data-page="executive"] .grain-field,
+body[data-page="executive"] .test-field { display: none; }
 @media (max-width: 1024px) {
   .view-executive .kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -826,6 +846,9 @@ body[data-page="executive"] .check-chip { display: none; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: 999px; }
 .seg .btn { border-radius: 999px; }
 .seg .btn[aria-pressed="true"] { background: var(--color-surface-2); color: var(--color-text); font-weight: 600; }
+/* Pages tab: the four site buttons wrap on narrow screens instead of running out of the card. */
+.seg.pages-sites { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 768px) { .seg.pages-sites { border-radius: 12px; } .seg.pages-sites .btn { flex: 1 1 auto; } }
 .funnel-group { margin: 10px 0 4px; padding-top: 10px; border-top: 1px dashed var(--color-border); font: 600 10.5px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); }
 .funnel .funnel-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .funnel-step.is-aside .funnel-fill { background: var(--color-text-muted); opacity: .45; }
@@ -910,3 +933,46 @@ body[data-page="executive"] .check-chip { display: none; }
 .agg-unit { color: var(--color-warning); }
 .agg-table { padding: 0 20px 16px; }
 @media (max-width: 720px) { .agg-split { margin-left: 0; } }
+
+/* ---------- Filters in the top bar (2026-12-07): a name above each control and its help as the tooltip on a
+   computer. On a phone the filters fold behind a one-line summary button and show their help under each control. */
+.top-title { align-self: center; }
+.top-actions { align-items: flex-end; }
+.filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.filter-label { font: 600 10.5px/1.2 var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); }
+.filter-field select, .filter-field input[type="date"] { height: 34px; font-size: 12.5px; }
+.month-field select { width: 128px; }
+.grain-field select { width: 124px; min-width: 0; }
+.range-pair { display: flex; align-items: center; gap: 6px; }
+.range-pair input[type="date"] { width: 136px; min-width: 0; padding: 0 8px; }
+.range-sep { font-size: 12px; color: var(--color-text-muted); }
+.range-field.is-custom .filter-label { color: var(--color-primary); }
+.range-field.is-custom input[type="date"] { border-color: var(--color-primary); }
+.range-reset { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); background: transparent; color: var(--color-text-secondary); font: 500 12px var(--font-body); cursor: pointer; white-space: nowrap; }
+.range-reset:hover { color: var(--color-text); border-color: var(--color-primary); }
+.range-reset[hidden] { display: none; }
+.filter-help, .filter-toggle { display: none; }
+.top-tools { display: flex; align-items: center; gap: 8px; align-self: flex-end; }
+@media (max-width: 768px) {
+  .topbar { gap: 10px; }
+  .top-tools { order: 1; align-self: center; }
+  .top-tools .btn-label { display: none; }
+  .top-tools #logout-btn { width: 34px; height: 34px; padding: 0; }
+  .top-actions { order: 2; width: 100%; flex-direction: column; align-items: stretch; gap: 12px; }
+  .filter-toggle { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: 500 13px var(--font-body); text-align: left; cursor: pointer; }
+  .filter-toggle > i { color: var(--color-text-muted); }
+  #filter-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .filter-caret { transition: transform .15s ease; }
+  .filters-open .filter-caret { transform: rotate(180deg); }
+  .filters { display: none; }
+  .filters-open .filters { display: flex; flex-direction: column; align-items: stretch; gap: 16px; padding: 2px 0 8px; }
+  /* Open, the bar stops being sticky so the filters scroll away with the page instead of covering it. */
+  .topbar.filters-open { position: relative; }
+  .month-field select, .grain-field select { width: 100%; }
+  .range-pair { flex-wrap: wrap; }
+  .range-pair input[type="date"] { flex: 1; width: auto; }
+  .range-reset { flex-basis: 100%; justify-content: center; }
+  .filter-help { display: block; font: 400 11.5px/1.45 var(--font-body); color: var(--color-text-muted); }
+  .test-field .check-chip { width: 100%; }
+}

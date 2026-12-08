@@ -24,6 +24,15 @@
   const ratio = (a, b) => (a != null && b != null && b > 0 ? a / b : null);
   const LINKEDIN = ['linkedin', 'linkedin.com', 'lnkd.in', 'www.linkedin.com'];
   const DEVICES = ['Phone', 'Computer', 'Tablet', 'Other'];
+  // Rocket.new Google Search campaigns (from-rocket…) run worldwide and are read apart from LATAM Google Ads
+  // (lib/latamScope.js): their clicks are not in the Google Ads click metrics here, so their sessions and click
+  // detail are left out too. Looked up when called: channels.js loads after this file in the browser.
+  // Since 2026-12-08 the same holds for every campaign other than LATAM (Rocket and Lovable) on every network: their
+  // clicks are read under their own source, so their sessions stay out of the LATAM pairs too.
+  const isRocket = (campaign) => {
+    const ch = typeof window !== 'undefined' && window.App && window.App.channels ? window.App.channels : require('./channels');
+    return ch.isOtherCampaign(campaign);
+  };
   const NAMES = { meta: 'Meta Ads', google_ads: 'Google Ads', linkedin_ads: 'LinkedIn Ads', linkedin: 'LinkedIn page' };
 
   // Network of a GA4 session row from its UTM source and medium. Meta and Google Ads only with a paid
@@ -79,7 +88,7 @@
     for (const r of sessionRows) {
       if (!inWindow(r.date)) continue;
       let net = networkOf(r.source, r.medium);
-      if (!net) continue;
+      if (!net || isRocket(r.campaign)) continue;
       if (net === 'linkedin' && liAds && paid.platform(r.source, r.medium) === 'linkedin') net = 'linkedin_ads';
       sessionsBy.set(net, (sessionsBy.get(net) || 0) + num(r.sessions));
       if (deviceReady) {
@@ -131,7 +140,7 @@
       const reported = rows('google_ads', 'ad_impressions').length + rows('google_ads', 'ad_clicks').length > 0;
       const all = reported ? sum(rows('google_ads', 'ad_clicks')) : null;
       const detailReady = ready('google_ads', 'ad_click_detail');
-      const detail = detailReady ? chunkRows('google_ads', 'ad_click_detail').filter((r) => inWindow(r.date)) : [];
+      const detail = detailReady ? chunkRows('google_ads', 'ad_click_detail').filter((r) => inWindow(r.date) && !isRocket(r.campaign)) : [];
       const teaser = (r) => r.kind === 'video' && String(r.network || '').toUpperCase() === 'GMAIL';
       const noPage = reported && detailReady ? detail.filter(teaser).reduce((t, r) => t + num(r.clicks), 0) : null;
       const n = finish({

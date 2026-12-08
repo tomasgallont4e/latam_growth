@@ -115,7 +115,7 @@
     const chart = C.goalProgress({ dates: p.dates, values: p.values, goal: p.goal, pace: p.pace, goalLine: true, fit, focus, label: `Sign-ups vs goal · ${U.monthName(month)}`, unit: 'sign-ups', pctAxis: !opts.compact });
     const through = p.to ? `Through ${U.dshort(p.to)}. ` : '';
     const fitNote = fit ? ' Scaled to the actual: the required pace line leaves the top of the chart and the goal is off the scale.' : '';
-    const focusNote = focus ? ` Highlighted: ${U.win(focus.from, focus.to)}, the dates in From/To; the other days of the month are dimmed.` : '';
+    const focusNote = focus ? ` Solid bars are the dates typed at the top (${U.win(focus.from, focus.to)}); the other days of the month are dimmed.` : '';
     if (opts.compact) return `${head}${chart}<p class="card-note">${U.esc(through)}${fit ? 'The goal is far above the actual, so the chart is scaled to the actual; Full goal shows the goal and the required pace.' : 'Dashed line: required pace = goal × day ÷ days in month.'}${U.esc(focusNote)}</p>`;
     return `${head}${chart}<p class="card-note">${U.esc(through)}Bars: cumulative External accounts created this month (first account_created or $identify, internal always excluded). Dashed line: required pace = goal × day ÷ days in month. Days without data yet are empty.${U.esc(fitNote)}${U.esc(focusNote)}</p>`;
   };
@@ -124,6 +124,15 @@
   // population: External first account_created or $identify, all hosts, internal always excluded). Group by sets
   // it, ending at To when To is in the Month (same window as the 7-step funnel), else at the Month's last day.
   // Dates typed in From/To win: exactly From -> To, the same window and number as step 5 of the funnel.
+  // What Group by picks, in words: the funnel window (windowText) and the "Selected period" cell. A.grainWindow
+  // ends every window at the end date at the top; Monthly starts at the start date, Yearly at launch.
+  const PERIOD_LABEL = { day: 'end date', week: 'last 7 days', biweek: 'last 14 days', month: 'all the dates', quarter: 'last 3 months', year: 'since launch' };
+  const WINDOW_TEXT = { day: 'the end date at the top', week: 'the 7 days up to the end date at the top', biweek: 'the 14 days up to the end date at the top', month: 'all the dates at the top', quarter: 'the 3 months up to the end date at the top', year: 'every day from launch to the end date at the top' };
+  function windowText(win) {
+    const U = A.ui, span = U.win(win.from, win.to);
+    if (win.mode === 'range') return `${span} covers the dates typed at the top.`;
+    return `${span} covers ${WINDOW_TEXT[win.grain] || 'the dates at the top'}, because Group by is ${A.D.grainName()}.`;
+  }
   function periodWindow(month) {
     const D = A.D, S = A.S;
     const ow = A.overviewWindow();
@@ -164,9 +173,9 @@
     const monthCell = cell('ov-stat-month', `This month · ${U.esc(mName)}`,
       loaded ? `${num(g.value)}<span class="ov-stat-unit">accounts created</span>${spark}` : pending,
       loaded ? `of which LATAM: ${U.fmt(g.latam)} (${U.esc(U.pct(g.latamShare || 0, 1))})` : U.esc(g.reason || 'Coverage unavailable.'));
-    const periodCell = cell('ov-stat-period', byRange ? 'Selected dates · Accounts created' : `Selected period · ${U.esc(D.grainName())}`,
+    const periodCell = cell('ov-stat-period', byRange ? 'Selected dates · Accounts created' : `Selected period · ${U.esc(PERIOD_LABEL[pw.grain] || D.grainName())}`,
       pOk ? num(pVal) : pending,
-      pOk ? `of which LATAM: ${U.fmt(pLatam)} (${share(pLatam, pVal)}) · ${U.esc(U.win(pw.from, pw.to))}${byRange ? ' · follows From/To at the top' : ''}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`);
+      pOk ? `of which LATAM: ${U.fmt(pLatam)} (${share(pLatam, pVal)}) · ${U.esc(U.win(pw.from, pw.to))}${byRange ? ' · the dates typed at the top' : ''}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`);
     const cumCell = cell('ov-stat-cum', 'Cumulative since launch',
       cumOk ? num(g.cumulative) : pending,
       cumOk ? `of which LATAM: ${U.fmt(g.cumulativeLatam)} (${share(g.cumulativeLatam, g.cumulative)}) · ${U.esc(U.win(g.cumulativeFrom, g.to))}` : 'Needs account coverage for every month since launch; not zero.');
@@ -231,8 +240,31 @@
   // Targets for the % that should continue from the step above, shared with Acquisition (public/js/charts.js).
   // Logins have none: they are a reference, not part of the step %.
   const STEP_TARGETS = A.charts.STEP_TARGETS;
-  function funnelSteps(from, to, country) {
-    const D = A.D, all = !country || country === 'all';
+  const applyTargets = (steps) => {
+    for (const st of steps) {
+      const t = STEP_TARGETS[st.name];
+      if (t && !st.separate) Object.assign(st, { target: t.pct, targetMax: t.max, targetAtLeast: !!t.atLeast, targetBasis: t.basis });
+    }
+    return steps;
+  };
+  // Step 3 (Landing sessions): bars restart here, because impressions are ~100x larger than every on-site step and one
+  // scale would flatten steps 4 to 7. Step 2 is part of it, so it shows the split by origin instead of a % or a target
+  // (separate); Started sign-up still compares with it. visits = step 2, utmTotal = every landing session in the
+  // same UTM rows, utm = those rows (tests out), whose non-campaign part opens under the step.
+  function onSiteFlags(visits, utmTotal, utm) {
+    const fromCampaigns = utmTotal ? Math.round((visits / utmTotal) * 100) : null;
+    const origin = fromCampaigns == null ? 'Every source: campaigns, organic, direct and email' : `${fromCampaigns}% from campaigns · ${100 - fromCampaigns}% organic and other sources`;
+    return { group: 'On the site · bars restart at landing sessions', rescale: true, separate: true, bridge: origin, organic: utm ? utm.filter((r) => !CAMPAIGNS.some((c) => c.match(r))) : null, over: 'landing sessions come from every source (organic, direct, emails), not only from campaigns' };
+  }
+  // Step 6 (Logins) is a reference drawn in place, never part of a step % or the weakest step.
+  const LOGINS_ASIDE = { aside: true, em: 'people', bridge: 'Unique people who signed in, including accounts created earlier · not part of the step %' };
+  // scope (2026-12-08, Growth Dashboard): 'all' = every campaign together (LATAM, Rocket and Lovable), Overview's
+  // default; 'latam' = LATAM alone, without the campaigns that have their own tabs (public/js/channels.js
+  // isOtherCampaign: their landings in steps 2 and 3, their people in steps 4 to 7, their ads in step 1).
+  function funnelSteps(from, to, country, scope = 'all') {
+    const D = A.D, all = !country || country === 'all', latamOnly = scope === 'latam';
+    // The ad rows of the campaigns (google_ads_rocket, meta_lovable…, lib/latamScope.js), added to step 1 for every campaign.
+    const campSources = latamOnly ? [] : A.channels.CAMPAIGNS.filter((c) => c.utm).flatMap((c) => Object.values(c.sources || {}));
     const inCountry = (r) => r.dim === 'country' && r.dim_value === country;
     const split = (name, src) => ({ name, src, n: null, note: NOT_SPLIT });
     const add = (parts) => parts.reduce((s, v) => s + (Number(v) || 0), 0);
@@ -245,7 +277,7 @@
     const reported = (src, metric, f) => D.M().some((r) => r.source === src && r.metric === metric && r.date >= from && r.date <= to && (!f || f(r)));
     const pendingNote = () => 'Pending · daily sync limit reached';
     // LinkedIn Ads (sponsored and boosted posts), source linkedin_ads: the Advertising API sync or the CSV import.
-    const impNets = ['meta', 'google_ads', 'linkedin_ads'].filter((k) => D.has(k, impMetric));
+    const impNets = ['meta', 'google_ads', 'linkedin_ads', ...(all ? campSources : [])].filter((k) => D.has(k, impMetric));
     const liOn = all && D.has('linkedin', 'post_impressions');
     const liImp = liOn ? D.sum('linkedin', 'post_impressions', null, from, to) : null;
     const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}LinkedIn page` : 'Meta Ads · Google Ads';
@@ -259,8 +291,8 @@
     // 2. Clicks to the landing (decided 2026-11-25): GA4 go.think4ever.com sessions whose UTM belongs to a campaign
     // network, test UTMs left out. Platform clicks stay in the channel table only: Meta reports about 5 outbound
     // clicks per session. Never split by country.
-    const visitsSrc = 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn';
-    const utmAll = all ? landingUtmRows(from, to) : null;
+    const visitsSrc = `GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn${all ? (latamOnly ? ' · without the campaign landings' : ' · every campaign landing') : ''}`;
+    const utmAll = all ? landingUtmRows(from, to, scope) : null;
     const utm = utmAll ? utmAll.filter((r) => !A.channels.isTest(r)) : null;
     const byChannel = utm ? CAMPAIGNS.map((c) => ({ label: c.label, n: add(utm.filter(c.match).map((r) => r.sessions)) })) : null;
     const visits = byChannel ? add(byChannel.map((c) => c.n)) : null;
@@ -269,7 +301,7 @@
     // Visits with the UTM of a channel that reported no impressions in these dates come from links of past ads or
     // posts, so step 1 does not hold them: the step % uses only the visits of these dates (pctN), and the share
     // from past ads is shown beside it.
-    const orphans = utm ? channelRows(from, to).filter((c) => c.noImpressions) : [];
+    const orphans = utm ? channelRows(from, to, scope).filter((c) => c.noImpressions) : [];
     const pastVisits = add(orphans.map((c) => c.sessions));
     const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((c) => c.name), unit: 'visits', base: 'impressions' } : null;
     if (!all) steps.push(split('Clicks to the landing', visitsSrc));
@@ -279,71 +311,114 @@
     // flatten steps 4 to 7.
     // Step 2 is part of Landing sessions, so step 3 shows the split by origin instead of a % or a target
     // (separate); Started sign-up still compares with it. The split comes from the same UTM rows as step 2.
-    const fromCampaigns = utmTotal ? Math.round((visits / utmTotal) * 100) : null;
-    const origin = fromCampaigns == null ? 'Every source: campaigns, organic, direct and email' : `${fromCampaigns}% from campaigns · ${100 - fromCampaigns}% organic and other sources`;
-    const onSite = { group: 'On the site · bars restart at landing sessions', rescale: true, separate: true, bridge: origin, organic: utm ? utm.filter((r) => !CAMPAIGNS.some((c) => c.match(r))) : null, over: 'landing sessions come from every source (organic, direct, emails), not only from campaigns' };
-    steps.push(D.has('ga4', 'ga_exec_geo_sessions')
-      ? { name: 'Landing sessions', src: 'GA4 · go.think4ever.com', n: Math.max(0, D.sum('ga4', 'ga_exec_geo_sessions', all ? null : inCountry, from, to) - testSessions), ...onSite }
-      : { name: 'Landing sessions', src: 'GA4 · go.think4ever.com', n: null, note: 'GA4 go-host sessions not synced', ...onSite });
+    const onSite = onSiteFlags(visits, utmTotal, utm);
+    // The Rocket.new landing (/rocket, /rocket/es, tests included) has its own funnel in the Rocket tab, so it is taken
+    // out of the go-host sessions here (decided 2026-12-03). GA4 does not split it by country: a country view keeps it.
+    // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable) has its tab.
+    const rocketRows = all && latamOnly ? D.otherLandingRows(from, to) : null;
+    const rocketSessions = rocketRows ? add(rocketRows.map((r) => r.sessions)) : 0;
+    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable)' : ''}`;
+    // All countries with the go-host UTM report: step 3 counts the same rows as step 2 and the origin list under it (the
+    // Rocket landing taken out row by row, tests out), so the list adds up to the step. Decided 2026-12-07: the country
+    // report minus the Rocket count of another GA4 report left 13 of the Dec 1–7 sessions unexplained (102 shown, 115
+    // listed). A country view, or dates the UTM report does not cover, keep the country report.
+    steps.push(utm
+      ? { name: 'Landing sessions', src: landingSrc, n: utmTotal, rocketSessions, ...onSite }
+      : D.has('ga4', 'ga_exec_geo_sessions')
+        ? { name: 'Landing sessions', src: landingSrc, n: Math.max(0, D.sum('ga4', 'ga_exec_geo_sessions', all ? null : inCountry, from, to) - testSessions - rocketSessions), rocketSessions, ...onSite }
+        : { name: 'Landing sessions', src: landingSrc, n: null, note: 'GA4 go-host sessions not synced', ...onSite });
     // 4. Started sign-up (PostHog, like Accounts created): people whose first registration_started, account_created or
     // $identify falls in the window, internal excluded. registration_started fires only on the portal's sign-up page;
     // the landing signs people up on its own page (Google button or email code) with no start event in PostHog, so for
     // them starting and creating the account are one moment and this step stays close to step 5 by design. The landing
     // starts measured in GA4 (landingStarts) are a reference for the note under the funnel, never part of the step %.
     const notInternal = (r) => r.dim === 'account_type' && r.dim_value !== 'Internal';
+    // Rocket.new people (first-touch campaign starting from-rocket) have their own funnel in the Rocket tab, so steps 4
+    // to 7 leave them out (decided 2026-12-03). They are taken from the same PostHog people or events split by first-touch
+    // UTM (lib/connectors.js *_utm), so the subtraction is exact. out = null when that split is not synced: the step then
+    // keeps them and its source says so. A country view cannot split them (the country rows carry no UTM).
+    // Since 2026-12-08 only the LATAM scope leaves them out, Rocket and Lovable alike (isOtherCampaign); every campaign
+    // together keeps everyone.
+    const rocketOut = (metric, coverage) => (all && latamOnly && D.covered('posthog', coverage, from, to)
+      ? D.sum('posthog', metric, (r) => { const [source, medium, campaign] = String(r.dim_value || '').split('|'); return r.dim === 'utm' && A.channels.isOtherCampaign(campaign) && !A.channels.isTest({ source, medium, campaign }); }, from, to)
+      : null);
+    const minusRocket = (n, out) => (n == null ? null : out == null ? n : Math.max(0, n - out));
+    const rocketSrc = (src, out) => (latamOnly ? `${src} · ${out == null ? 'campaigns not split yet' : 'without Rocket and Lovable'}` : `${src} · every campaign`);
     const startsReady = D.covered('posthog', 'signup_start_coverage', from, to);
     if (!all) steps.push(split('Started sign-up', 'PostHog · registration started or account created'));
-    else steps.push({ name: 'Started sign-up', src: 'PostHog · registration started or account created · External', n: startsReady ? D.sum('posthog', 'ph_signup_starts', notInternal, from, to) : null,
-      withReg: startsReady ? D.sum('posthog', 'ph_signup_starts_reg', notInternal, from, to) : null, landingStarts: landingStarts(from, to), note: 'Sign-up coverage unavailable; not zero' });
-    // 5. Accounts created (memory #134: External first account_created or $identify, all hosts, internal excluded)
+    else {
+      const out = startsReady ? rocketOut('ph_signup_starts_utm', 'signup_start_utm_coverage') : null;
+      const n = startsReady ? minusRocket(D.sum('posthog', 'ph_signup_starts', notInternal, from, to), out) : null;
+      // withReg has no split by UTM: capped at the step so it never reads more than the people it describes.
+      steps.push({ name: 'Started sign-up', src: rocketSrc('PostHog · registration started or account created · External', out), n, rocketOut: out,
+        withReg: startsReady ? Math.min(n, D.sum('posthog', 'ph_signup_starts_reg', notInternal, from, to)) : null, landingStarts: landingStarts(from, to, scope), note: 'Sign-up coverage unavailable; not zero' });
+    }
+    // 5. Accounts created (memory #134: External first account_created or $identify, all hosts, internal excluded).
+    // The 500K goal at the top still counts every account (D.goalAccounts); only this funnel leaves Rocket out.
     const covered = D.covered('posthog', 'account_coverage', from, to);
+    const accountsOut = covered ? rocketOut('ph_accounts_utm', 'account_utm_coverage') : null;
     const accounts = !covered ? null : all
-      ? D.sum('posthog', 'ph_accounts', (r) => r.dim === 'account_type' && r.dim_value !== 'Internal', from, to)
+      ? minusRocket(D.sum('posthog', 'ph_accounts', (r) => r.dim === 'account_type' && r.dim_value !== 'Internal', from, to), accountsOut)
       : D.sum('posthog', 'ph_accounts_geo', inCountry, from, to);
-    steps.push({ name: 'Accounts created', src: 'PostHog · first account_created or $identify · External', n: accounts, note: 'Account coverage unavailable; not zero',
+    const accountsSrc = 'PostHog · first account_created or $identify · External';
+    steps.push({ name: 'Accounts created', src: all ? rocketSrc(accountsSrc, accountsOut) : accountsSrc, n: accounts, rocketOut: all ? accountsOut : null, note: 'Account coverage unavailable; not zero',
       why: 'some started before these dates', over: 'an account created in these dates can have started signing up before them' });
     // 6. Logins: unique people (portal accounts) with a signed_in in the window, internal excluded, from the PostHog
     // product usage rows. Shown in place but `aside`: they include accounts created earlier, so they are not part of
     // step 5 and never enter a step % or the weakest step. Projects compare with accounts.
-    const loginsAside = { aside: true, em: 'people', bridge: 'Unique people who signed in, including accounts created earlier · not part of the step %' };
-    const logins = uniqueLogins(from, to);
+    const loginsAside = LOGINS_ASIDE;
     if (!all) steps.push({ ...split('Logins', 'PostHog · signed_in · unique people'), ...loginsAside });
-    else steps.push({ name: 'Logins', src: 'PostHog · signed_in · unique people, internal excluded', n: logins, note: 'Product usage not synced yet', ...loginsAside });
-    // 7. Projects created (PostHog project_created)
-    if (!all) steps.push(split('Projects created', 'PostHog · project_created'));
-    else steps.push({ name: 'Projects created', src: 'PostHog · project_created', n: D.has('posthog', 'ph_event') ? D.sum('posthog', 'ph_event', (r) => r.dim_value === 'project_created', from, to) : null, note: 'PostHog events not synced',
-      why: 'older accounts build too, some several', over: 'counts every project created in these dates, also by accounts created earlier, and an account can create several' });
-    for (const st of steps) {
-      const t = STEP_TARGETS[st.name];
-      if (t && !st.separate) Object.assign(st, { target: t.pct, targetMax: t.max, targetAtLeast: !!t.atLeast, targetBasis: t.basis });
+    else {
+      const everyone = uniqueLogins(from, to), latam = latamOnly ? uniqueLogins(from, to, true) : everyone;
+      const out = latamOnly && latam && latam.split ? everyone.n - latam.n : null;
+      steps.push({ name: 'Logins', src: rocketSrc('PostHog · signed_in · unique people, internal excluded', out), n: latam ? latam.n : null, rocketOut: out, note: 'Product usage not synced yet', ...loginsAside });
     }
-    return steps;
+    // 7. Projects created: unique projects (one portal user + project_id) of non-Internal people, tests out, from the
+    // PostHog projects by first-touch UTM (lib/connectors.js ph_projects_utm), so this step counts the same people as
+    // steps 4 to 6 and the Rocket tab reads the same rows. Until 2026-12-04 it summed every project_created event: the
+    // team's projects (16 of 26 on Dec 1 to 3) and projects sent twice were in. A coverage without unit 'project' is the
+    // old event count, so the step waits for the next sync instead of showing it.
+    if (!all) steps.push(split('Projects created', 'PostHog · project_created'));
+    else {
+      const projCov = D.covered('posthog', 'projects_utm_coverage', from, to), projOk = !!projCov && projCov.unit === 'project';
+      const out = projOk ? rocketOut('ph_projects_utm', 'projects_utm_coverage') : null;
+      const everyoneProj = projOk ? D.sum('posthog', 'ph_projects_utm', (r) => { const [source, medium, campaign] = String(r.dim_value || '').split('|'); return r.dim === 'utm' && !A.channels.isTest({ source, medium, campaign }); }, from, to) : null;
+      steps.push({ name: 'Projects created', src: rocketSrc('PostHog · project_created · unique projects, internal excluded', out), n: minusRocket(everyoneProj, out), rocketOut: out, note: 'PostHog projects not synced yet',
+        why: 'older accounts build too, some several', over: 'counts every project created in these dates, also by accounts created earlier, and an account can create several' });
+    }
+    return applyTargets(steps);
   }
   // People who started signing up on the landing (GA4 go.think4ever.com: Google button or email form, connectors.js
   // LANDING_SIGNUP_START_EVENTS), people per day, test UTMs left out. Counted from the first day with a start (since),
   // so `from` says where the count begins. null when the GA4 report is not synced or starts after the window.
-  function landingStarts(from, to) {
+  function landingStarts(from, to, scope = 'all') {
     const D = A.D, cov = D.covered('ga4', 'landing_signup_start', from, to);
     if (!cov || !cov.since || cov.since > to) return null;
     const start = from < cov.since ? cov.since : from;
     const utmOf = (r) => { const [source, medium, campaign] = String(r.dim_value || '').split('|'); return { source, medium, campaign }; };
-    return { n: D.sum('ga4', 'ga_signup_start_users', (r) => !A.channels.isTest(utmOf(r)), start, to), from: start };
+    // LATAM alone leaves out the starts of the campaigns with their own tabs (from-rocket, from-lovable).
+    return { n: D.sum('ga4', 'ga_signup_start_users', (r) => { const u = utmOf(r); return !A.channels.isTest(u) && !(scope === 'latam' && A.channels.isOtherCampaign(u.campaign)); }, start, to), from: start };
   }
   // Unique portal accounts with at least one signed_in day in the window (product usage rows, America/Bogota days).
-  function uniqueLogins(from, to) {
+  // skipRocket leaves out people whose first-touch campaign starts with from-rocket. split = the rows carry that
+  // campaign (head.first_touch_campaign, lib/connectors.js); without it nobody can be left out. null when not synced.
+  function uniqueLogins(from, to, skipRocket = false) {
     const snaps = (A.S.data && A.S.data.snapshots) || [];
     const head = snaps.filter((x) => x.source === 'posthog' && x.key === 'product_usage' && x.rows && x.rows[0] && x.rows[0].available === true)
       .sort((a, b) => String(b.pulled_at || b._at || '').localeCompare(String(a.pulled_at || a._at || '')))[0];
     if (!head || head.from > from) return null;
+    const split = head.rows[0].first_touch_campaign === true;
     const rows = snaps.filter((x) => x.source === 'posthog' && /^product_usage_\d+$/.test(String(x.key || '')) && x.from === head.from && x.to === head.to).flatMap((x) => x.rows || []);
-    return rows.filter((r) => !r.internal && (r.signin_days || []).some((d) => d >= from && d <= to)).length;
+    const n = rows.filter((r) => !r.internal && !(skipRocket && split && A.channels.isOtherCampaign(r.campaign))
+      && (r.signin_days || []).some((d) => d >= from && d <= to)).length;
+    return { split, n };
   }
   const pageCountry = () => (countryOptions().includes(A.S.overviewCountry) ? A.S.overviewCountry : 'all');
   // Everything the funnel card shows, as data: the assistant reads this, so its findings quote the same
   // window, country, steps, % versus the previous step and tables as the page.
   A.overviewFunnel = () => {
-    const U = A.ui, C = A.charts, w = A.overviewWindow(), country = pageCountry();
-    const steps = funnelSteps(w.from, w.to, country);
+    const U = A.ui, C = A.charts, w = A.overviewWindow(), scope = pageScope(), country = ownScope(scope) ? pageCountry() : 'all';
+    const steps = scopeSteps(w.from, w.to, country, scope);
     const weak = C.weakest(steps);
     const prevOf = (i) => (i > 0 && !steps[i].aside ? C.prevStep(steps, i) : -1);
     const all = country === 'all';
@@ -351,7 +426,7 @@
     // The same number of days just before the window, so the assistant can say what moved.
     const days = U.diffDays(w.from, w.to) + 1;
     const prevTo = U.addDays(w.from, -1), prevFrom = U.addDays(w.from, -days);
-    const prevSteps = prevTo >= A.LAUNCH ? funnelSteps(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo, country) : [];
+    const prevSteps = prevTo >= A.LAUNCH ? scopeSteps(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo, country, scope) : [];
     const D = A.D;
     const spendOf = (k, a, b) => (D.has(k, 'ad_spend') ? D.sum(k, 'ad_spend', null, a, b) : null);
     return {
@@ -360,6 +435,7 @@
       from: w.from, to: w.to, window: U.win(w.from, w.to),
       set_by: w.mode === 'range' ? 'From/To' : `Group by ${A.D.grainName()}`,
       country: all ? 'All countries' : country,
+      campaign: scopeName(scope),
       steps: steps.map((s, i) => {
         const p = prevOf(i), base = p >= 0 ? steps[p] : null;
         return {
@@ -377,7 +453,7 @@
         };
       }),
       weakest_step: weak > 0 ? { from: steps[C.prevStep(steps, weak)].name, to: steps[weak].name, continue: steps[weak].n / steps[C.prevStep(steps, weak)].n } : null,
-      channels: all ? channelRows(w.from, w.to).map((r) => ({ channel: r.name, impressions: r.impressions, clicks: r.clicks, clicks_kind: r.kind, impressions_to_clicks: r.ctr, organic: !!r.organic, sessions_from_its_utm: r.sessions,
+      channels: all && ownScope(scope) ? channelRows(w.from, w.to, scope).map((r) => ({ channel: r.name, impressions: r.impressions, clicks: r.clicks, clicks_kind: r.kind, impressions_to_clicks: r.ctr, organic: !!r.organic, sessions_from_its_utm: r.sessions,
         visits_without_impressions: r.noImpressions || undefined, utm_content: r.noImpressions ? r.pieces.map(([content, sessions]) => ({ content, sessions })) : undefined })) : [],
       forms: all ? formRows(w.from, w.to).map(([form, n]) => ({ form, submissions: n })) : [],
       by_channel: byChannel ? byChannel.rows.map((r) => ({ channel: r.label, group: r.group, platform: r.platform, builders: r.builders, accounts: r.accounts, forms: r.forms })) : null,
@@ -400,8 +476,12 @@
   // step 2), null when the go-host UTM report does not cover the window.
   // noImpressions: visits but no impression reported in the window, so they came through links of ads or posts
   // that ran before; pieces names the utm_content behind them.
-  function channelRows(from, to) {
-    const D = A.D, utm = landingUtmRows(from, to);
+  // scope 'all' (2026-12-08) adds each campaign's ad rows to its platform (meta + meta_rocket + meta_lovable…), so the
+  // rows still add up to steps 1 and 2 of every campaign together; 'latam' reads LATAM's own rows only.
+  function channelRows(from, to, scope = 'all') {
+    const D = A.D, utm = landingUtmRows(from, to, scope);
+    const withCampaigns = (base) => [base, ...(scope === 'latam' ? [] : A.channels.CAMPAIGNS.filter((x) => x.utm).map((x) => (x.sources || {})[base]).filter(Boolean))];
+    const sumOf = (base, metric) => withCampaigns(base).reduce((s, k) => s + D.sum(k, metric, null, from, to), 0);
     const low = (v) => String(v == null ? '' : v).trim().toLowerCase();
     // The Advertising API sends clicks on the landing apart from every click; the CSV sends only landing clicks.
     const liClicks = D.has('linkedin_ads', 'ad_landing_clicks') ? 'ad_landing_clicks' : 'ad_clicks';
@@ -411,8 +491,8 @@
       { name: 'LinkedIn Ads', imp: ['linkedin_ads', 'ad_impressions'], clk: ['linkedin_ads', liClicks], kind: 'landing page clicks', fromUtm: (r) => low(r.source) === 'linkedin' && /^(paid|cpc|ppc)/.test(low(r.medium)) },
       { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true, fromUtm: (r) => low(r.source) === 'linkedin' && (!D.has('linkedin_ads', 'ad_impressions') || !/^(paid|cpc|ppc)/.test(low(r.medium))) },
     ].filter((c) => D.has(c.imp[0], c.imp[1])).map(({ fromUtm, ...c }) => {
-      const imp = D.sum(c.imp[0], c.imp[1], null, from, to);
-      const clicks = D.has(c.clk[0], c.clk[1]) ? D.sum(c.clk[0], c.clk[1], null, from, to) : null;
+      const imp = sumOf(c.imp[0], c.imp[1]);
+      const clicks = D.has(c.clk[0], c.clk[1]) ? sumOf(c.clk[0], c.clk[1]) : null;
       const mine = utm ? utm.filter(fromUtm) : null;
       const sessions = mine ? mine.reduce((t, r) => t + (Number(r.sessions) || 0), 0) : null;
       const byPiece = {};
@@ -426,16 +506,31 @@
   }
   // GA4 go.think4ever.com sessions by UTM source / medium / campaign (executive_landing_utm, parts _1.._N), or null
   // when that report is missing or does not cover the whole window.
-  function landingUtmRows(from, to) {
+  function landingUtmRows(from, to, scope = 'all') {
     const D = A.D;
     if (!D.covered('ga4', 'executive_landing_utm', from, to)) return null;
     const head = D.snapIn('ga4', 'executive_landing_utm', from, to);
     return ((A.S.data && A.S.data.snapshots) || [])
       .filter((x) => x.source === 'ga4' && /^executive_landing_utm_\d+$/.test(String(x.key || '')) && x.from === head.from && x.to === head.to)
-      .flatMap((x) => x.rows || []).filter((r) => r.date >= from && r.date <= to);
+      .flatMap((x) => x.rows || []).filter((r) => r.date >= from && r.date <= to)
+      .reduce(scope === 'latam' ? withoutRocket(from, to) : (out, r) => { out.push(r); return out; }, []);
   }
-  function channelCtr(from, to) {
-    const U = A.ui, rows = channelRows(from, to);
+  // The LATAM landing without the Rocket.new landing (decided 2026-12-03). The go-host report has no entry page, so the
+  // sessions that entered on /rocket or /rocket/es (D.rocketLandingRows, from the UTM report that has the page) are
+  // taken out of the rows with the same day and UTM. A reducer: rows.reduce(withoutRocket(from, to), []).
+  function withoutRocket(from, to) {
+    const key = (r) => [r.date, r.source, r.medium, r.campaign, r.content].map((v) => String(v == null || v === '' ? '(not set)' : v)).join('\u0001');
+    const left = new Map();
+    for (const r of A.D.otherLandingRows(from, to) || []) left.set(key(r), (left.get(key(r)) || 0) + (Number(r.sessions) || 0));
+    return (out, r) => {
+      const k = key(r), n = Number(r.sessions) || 0, take = Math.min(n, left.get(k) || 0);
+      if (take) left.set(k, left.get(k) - take);
+      if (n - take > 0) out.push(take ? { ...r, sessions: n - take } : r);
+      return out;
+    };
+  }
+  function channelCtr(from, to, scope = 'all') {
+    const U = A.ui, rows = channelRows(from, to, scope);
     if (!rows.length) return '';
     const paid = rows.filter((r) => !r.organic);
     const best = Math.max(0, ...paid.map((r) => r.ctr || 0));
@@ -507,7 +602,7 @@
     const otherTotal = others.reduce((t, g) => t + g.n, 0);
     const row = (label, n, cls = '', note = '') => `<li class="fo-row${cls}"><span class="fo-label">${U.esc(label)}${note ? ` <small>${U.esc(note)}</small>` : ''}</span><span class="fo-n">${U.fmt(n)}</span></li>`;
     const subs = visits.past
-      ? [['Ads of these dates', visits.past.current], ['Earlier ads', visits.past.visits]]
+      ? [[visits.past.nowName || 'Ads of these dates', visits.past.current], [visits.past.pastName || 'Earlier ads', visits.past.visits]]
       : (visits.byChannel || []).filter((c) => c.n > 0).map((c) => [c.label, c.n]);
     const top = (g) => Object.entries(g.sources).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
     const list = [
@@ -520,7 +615,7 @@
   }
   // How the sign-up steps are counted, closed under the funnel: why Started sign-up stays close to Accounts created,
   // what GA4 sees on the landing in the same dates, and the UTC days of PostHog.
-  function signupNote(steps, from) {
+  function signupNote(steps, from, where = 'On the landing') {
     const U = A.ui, st = steps[3];
     if (!st || st.n == null) return '';
     const ls = st.landingStarts;
@@ -528,35 +623,67 @@
     const body = [
       p('Started sign-up counts people in PostHog who opened the portal sign-up page or created an account.'),
       p('The landing signs people up on its own page, with the Google button or an email code, and that sends no start event to PostHog. For those people, starting and creating the account happen at the same moment, so these two steps stay close.'),
-      ls ? p(`On the landing, GA4 counted <b>${U.fmt(ls.n)}</b> people who chose Google or sent the email form${ls.from > from ? ` since ${U.esc(U.dshort(ls.from))}` : ' in these dates'}. It shows interest in signing up and is not part of the funnel %.`) : '',
+      ls ? p(`${U.esc(where)}, GA4 counted <b>${U.fmt(ls.n)}</b> people who chose Google or sent the email form${ls.from > from ? ` since ${U.esc(U.dshort(ls.from))}` : ' in these dates'}. It shows interest in signing up and is not part of the funnel %.`) : '',
       p('PostHog counts days in UTC, so an account created after 7 pm in Bogotá shows on the next day.'),
     ].join('');
     return `<details class="ov-note" id="ov-signup-note"><summary><span class="fo-title">How sign-up is counted</span>${U.icon('chevron-down')}</summary><div class="ov-note-body">${body}</div></details>`;
   }
+  // What the LATAM funnel leaves out because Rocket.new has its own funnel (Rocket tab). Each part shows only when
+  // something was taken out; a step whose split is not synced says so in its own source line.
+  function rocketNote(steps) {
+    const U = A.ui, people = [];
+    const landing = steps[2] && steps[2].rocketSessions
+      ? `the /rocket and /rocket/es landing in steps 2 and 3 (${U.fmt(steps[2].rocketSessions)} sessions in these dates)` : '';
+    [[3, 'started sign-up', 'started sign-up'], [4, 'account created', 'accounts created'], [5, 'login', 'logins'], [6, 'project', 'projects']].forEach(([i, one, many]) => {
+      const n = steps[i] && steps[i].rocketOut;
+      if (n > 0) people.push(`${U.fmt(n)} ${n === 1 ? one : many}`);
+    });
+    const who = people.length ? `the people whose first-touch campaign starts with from-rocket or from-lovable in steps 4 to 7 (${people.join(', ')})` : '';
+    if (!landing && !who) return '';
+    return `<p class="card-note">Rocket and Lovable have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The 500K goal above still counts every account.</p>`;
+  }
+  // The campaign the funnel reads (2026-12-08, Growth Dashboard): every campaign together (default), LATAM alone, or one
+  // campaign with its own tab (A.campaignFunnel, views/campaign.js). The choice is kept for the visit (A.S.overviewCampaign).
+  const overviewScopes = () => [{ key: 'all', name: 'All campaigns' }, ...A.channels.CAMPAIGNS.map((c) => ({ key: c.key, name: c.name }))];
+  const pageScope = () => (overviewScopes().some((s) => s.key === A.S.overviewCampaign) ? A.S.overviewCampaign : 'all');
+  const scopeName = (scope) => (overviewScopes().find((s) => s.key === scope) || { name: scope }).name;
+  // Every campaign together and LATAM alone are this funnel; a campaign with a tab is that tab's funnel (no country split).
+  const ownScope = (scope) => scope === 'all' || scope === 'latam';
+  const scopeSteps = (from, to, country, scope) => (ownScope(scope) || !A.campaignFunnel ? funnelSteps(from, to, country, ownScope(scope) ? scope : 'all') : A.campaignFunnel(scope, from, to));
   function funnelCard(from, to) {
     const U = A.ui, C = A.charts;
     const options = countryOptions();
-    const country = pageCountry();
-    const steps = funnelSteps(from, to, country);
-    const channels = country === 'all' ? channelCtr(from, to) : '';
+    const scope = pageScope(), own = ownScope(scope);
+    const country = own ? pageCountry() : 'all';
+    const steps = scopeSteps(from, to, country, scope);
+    const channels = country === 'all' && own ? channelCtr(from, to, scope) : '';
     const note = country === 'all' ? signupNote(steps, from) : '';
     if (country === 'all' && steps[2]) steps[2].detail = originDetail(steps);
-    const organic = steps[0].liAdsMissing ? '<p class="card-note">LinkedIn sponsored impressions are not loaded for these dates (CSV import, LinkedIn Ads).</p>' : '';
-    const picker = `<label class="field market-select"><span>Country</span><select id="goal-country" aria-label="Select country"><option value="all"${country === 'all' ? ' selected' : ''}>All countries</option>${options.map((name) => `<option value="${U.esc(name)}"${name === country ? ' selected' : ''}>${U.esc(name)}</option>`).join('')}</select></label>`;
+    const organic = (own && steps[0].liAdsMissing ? '<p class="card-note">LinkedIn sponsored impressions are not loaded for these dates (CSV import, LinkedIn Ads).</p>' : '')
+      + (scope === 'latam' ? rocketNote(steps) : '')
+      + (scope === 'all' ? '<p class="card-note">Every campaign together: LATAM, Rocket and Lovable. Step 1 adds the ads of every campaign; steps 2 and 3 count every go.think4ever.com landing, the campaign landings included; steps 4 to 7 count every External person. Pick a campaign to read one alone.</p>' : '')
+      + (!own ? `<p class="card-note">The ${U.esc(scopeName(scope))} funnel, the same as its Executive tab. Countries are not split for one campaign.</p>` : '');
+    const campPick = `<label class="field market-select"><span>Campaign</span><select id="ov-campaign" aria-label="Select campaign">${overviewScopes().map((s) => `<option value="${U.esc(s.key)}"${s.key === scope ? ' selected' : ''}>${U.esc(s.name)}</option>`).join('')}</select></label>`;
+    const picker = !own ? '' : `<label class="field market-select"><span>Country</span><select id="goal-country" aria-label="Select country"><option value="all"${country === 'all' ? ' selected' : ''}>All countries</option>${options.map((name) => `<option value="${U.esc(name)}"${name === country ? ' selected' : ''}>${U.esc(name)}</option>`).join('')}</select></label>`;
     return U.card({
       cls: 'chart-card', title: 'Funnel · 7 steps',
-      sub: `${U.win(from, to)} · ${country === 'all' ? 'All countries' : U.esc(country)} · % versus the previous step`,
-      right: picker,
+      sub: `${U.win(from, to)} · ${U.esc(scopeName(scope))} · ${country === 'all' ? 'All countries' : U.esc(country)} · % versus the previous step`,
+      right: `<div class="ov-pickers">${campPick}${picker}</div>`,
       body: C.funnel(steps, 'Funnel from impressions to projects created', { verdicts: true }) + note + organic + channels,
     });
   }
+
+  // The pieces of this funnel that the campaign tabs (views/campaign.js) reuse, so every landing reads the same 7 steps
+  // with the same names, groups, flags, targets and notes; only the rows behind each step change. steps = this
+  // funnel's own steps, for tests that compare the two.
+  A.funnelKit = { CAMPAIGNS, STEP_TARGETS, applyTargets, onSiteFlags, LOGINS_ASIDE, originDetail, signupNote, steps: funnelSteps };
 
   // ---------- last two complete periods (in-progress bucket excluded)
   // Follows the Group by selector in the top bar, like the 7-step funnel.
   function periodComparison(comparison = A.D.completeBucketComparison()) {
     const U = A.ui, D = A.D;
-    const title = `Last complete ${D.grainName()} period vs previous`;
-    if (!comparison) return U.section(title, `No comparison yet: available history since launch must contain two fully completed ${D.grainName().toLowerCase()} buckets. Change Group by at the top to compare another period.`, U.card({ title: 'Comparison unavailable', body: U.empty('Not enough completed history', 'The in-progress bucket is excluded from comparisons.') }));
+    const title = `Last full ${D.grainNoun()} vs the one before`;
+    if (!comparison) return U.section(title, `No comparison yet. It needs two full ${D.grainNoun(true)} since launch; pick a shorter Group by at the top.`, U.card({ title: 'Comparison unavailable', body: U.empty('Not enough full periods yet', `The ${D.grainNoun()} in progress is never compared.`) }));
     const cur = comparison.current, prev = comparison.previous;
     const a = D.ga(cur.from, cur.to), b = D.ga(prev.from, prev.to);
     const fields = [
@@ -569,21 +696,47 @@
     ].filter((x) => x.cur != null || x.prev != null);
     const tiles = fields.map((x) => U.kpi({ label: x.label, source: x.source, value: x.format(x.cur), delta: x.delta(x.cur, x.prev), compare: `${prev.label}: ${x.format(x.prev)}` }));
     const body = tiles.length ? U.kpiRow(tiles, tiles.length === 4 ? 4 : 3) : U.empty('No comparable metrics yet', 'The connected sources have no daily facts for these completed buckets.');
-    return U.section(title, `${cur.label} vs ${prev.label} · last two complete ${D.grainName().toLowerCase()} buckets since launch · set by Group by at the top; in-progress bucket excluded`, body);
+    return U.section(title, `${cur.label} vs ${prev.label}. Group by at the top sets the length; the ${D.grainNoun()} in progress is left out because it is not over.`, body);
   }
 
+  // Every campaign side by side (2026-12-08, Growth Dashboard), in the funnel window: what it spent and what it brought.
+  // LATAM = this funnel read for LATAM alone, with LATAM's own ad rows (D.paidTotals); Rocket and Lovable = their tabs'
+  // numbers (A.campaignTotals, views/campaign.js). Ad spend and impressions are paid only, in US dollars.
+  function campaignsCard(from, to) {
+    const U = A.ui, D = A.D, P = A.paid;
+    const latam = funnelSteps(from, to, 'all', 'latam'), lp = D.paidTotals(from, to);
+    const rows = [{ name: 'LATAM', go: 'executive', spend: lp.spend, impressions: lp.impressions, sessions: latam[2].n, accounts: latam[4].n, projects: latam[6].n }];
+    for (const c of A.channels.CAMPAIGNS.filter((x) => x.utm)) {
+      const t = A.campaignTotals ? A.campaignTotals(c.key, from, to) : null;
+      if (t) rows.push({ name: c.name, go: `${c.key}/executive`, start: c.start, spend: t.spend, impressions: t.impressions, sessions: t.sessions, accounts: t.accounts, projects: t.projects });
+    }
+    const sum = (k) => (rows.every((r) => r[k] == null) ? null : rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+    const total = { total: true, spend: sum('spend'), impressions: sum('impressions'), sessions: sum('sessions'), accounts: sum('accounts'), projects: sum('projects') };
+    const num = (v) => (v == null ? '–' : U.fmt(v)), money = (v) => (v == null ? '–' : U.money(v)), today = U.today();
+    return U.card({ title: 'Campaigns side by side', sub: `${U.win(from, to)} · the funnel window · open a campaign for its tabs`,
+      body: U.table([
+        { t: 'Campaign', f: (r) => (r.total ? '<b>All campaigns</b>' : `<a href="#${U.esc(r.go)}" data-go="${U.esc(r.go)}">${U.esc(r.name)}</a>${r.start && r.start > today ? ` <span class="text-muted">starts ${U.esc(U.dshort(r.start))}</span>` : ''}`) },
+        { t: 'Ad spend', num: 1, f: (r) => money(r.spend) },
+        { t: 'Ad impressions', num: 1, f: (r) => num(r.impressions) },
+        { t: 'Landing sessions', num: 1, f: (r) => num(r.sessions) },
+        { t: 'Accounts', num: 1, f: (r) => num(r.accounts) },
+        { t: 'Spend per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
+        { t: 'Projects', num: 1, f: (r) => num(r.projects) },
+      ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…) and its landing (/rocket, /lovable); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+  }
   function render() {
     const U = A.ui, S = A.S;
     // The 7-step funnel uses the Overview window: From -> To when the dates were typed, else the Group by
     // preset ending at To (A.overviewWindow).
     const win = A.overviewWindow();
     const from = win.from, to = win.to;
-    const span = from === to ? from : `${from} to ${to}`;
     const links = `<nav class="ov-links" aria-label="Open a detailed view">${[['acquisition', 'Acquisition', 'bullhorn'], ['conversion', 'Conversion', 'filter'], ['product', 'Product usage', 'cubes'], ['executive', 'Executive', 'chart-line']].map(([go, label, icon]) => `<button class="btn btn-ghost btn-sm" type="button" data-go="${go}">${U.icon(icon)} ${U.esc(label)}</button>`).join('')}</nav>`;
     // Order: the Month in one strip, the funnel, what to do, the period comparison, then the daily chart.
-    return U.section('Overview', `Monthly sign-up goal for the Month selected at the top (goal from Targets, else the 500K plan) · America/Bogota`, statusCard(), links)
-      + U.section('Funnel', `${span} · ${win.mode === 'range' ? 'From/To at the top' : `${A.D.grainName()} (Group by at the top)`} · seven steps from impression to project · pick a country to focus on one market`, funnelCard(from, to))
-      + U.section('What matters', 'Evidence-based reading of the selected period.', A.assistant.render())
+    return U.section('Overview', 'Accounts created against the goal for the month picked at the top. The goal comes from Targets, or from the 500K plan when Targets has none. Bogotá time.', statusCard(), links)
+      + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket and Lovable.', campaignsCard(from, to))
+      + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))
+      + U.section('What matters', 'The assistant reads the funnel, channels and countries for these dates.', A.assistant.render())
       + periodComparison()
       + U.section('Month progress', `Accounts created day by day in ${U.esc(U.monthName(S.goalMonth))} against the monthly goal`, trendCard());
   }
@@ -598,6 +751,8 @@
 
     const pick = el.querySelector('#goal-country');
     if (pick) pick.addEventListener('change', () => { A.S.overviewCountry = pick.value; A.render(); });
+    const camp = el.querySelector('#ov-campaign');
+    if (camp) camp.addEventListener('change', () => { A.S.overviewCampaign = camp.value; A.render(); });
   }
   A.views.overview = { title: 'Overview', render, mount };
 })(window.App);

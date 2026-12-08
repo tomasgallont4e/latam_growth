@@ -242,16 +242,18 @@
     return { ...base, values, required, delta: required == null ? null : g.value - required, ahead: required == null ? null : g.value >= required };
   };
   const GRAIN_META = {
-    day: { name: 'Daily', bar: 'day' },
-    week: { name: 'Weekly', bar: 'week' },
-    biweek: { name: 'Bi-weekly', bar: 'two weeks' },
-    month: { name: 'Monthly', bar: 'month' },
-    quarter: { name: 'Quarterly', bar: 'quarter' },
-    year: { name: 'Yearly', bar: 'year' },
+    day: { name: 'Daily', bar: 'day', noun: 'day', plural: 'days' },
+    week: { name: 'Weekly', bar: 'week', noun: 'week', plural: 'weeks' },
+    biweek: { name: 'Bi-weekly', bar: 'two weeks', noun: 'two-week period', plural: 'two-week periods' },
+    month: { name: 'Monthly', bar: 'month', noun: 'month', plural: 'months' },
+    quarter: { name: 'Quarterly', bar: 'quarter', noun: 'quarter', plural: 'quarters' },
+    year: { name: 'Yearly', bar: 'year', noun: 'year', plural: 'years' },
   };
   D.grain = () => (GRAIN_META[S.grain] ? S.grain : 'week');
   D.grainName = () => GRAIN_META[D.grain()].name;
   D.grainBar = () => GRAIN_META[D.grain()].bar;
+  // The period in plain words for sentences: "week" / "weeks" for Weekly.
+  D.grainNoun = (plural = false) => GRAIN_META[D.grain()][plural ? 'plural' : 'noun'];
   D.ticks = (from = S.from, to = S.to) => U.ticks(from, to, D.grain(), LAUNCH);
   const bucketOf = (d) => U.bucketKey(d, D.grain(), LAUNCH);
   // Sum a day-keyed number map onto the active temporality. Daily keeps one point per day.
@@ -399,6 +401,13 @@
     const parts = ((S.data && S.data.snapshots) || []).filter((x) => x.source === 'ga4' && /^utm_attribution_\d+$/.test(x.key) && x.from === s.from && x.to === s.to);
     return [s, ...parts].flatMap((x) => x.rows || []).filter((r) => inR(r.date, from, to));
   };
+  // Sessions that entered on the Rocket.new landing (/rocket, /rocket/es: channels.isRocketLanding), tests included, or
+  // null without the UTM report. The Rocket tab reads them as its landing; Overview's funnel takes them out of LATAM.
+  D.rocketLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isRocketLanding(r.landing_page)) : null);
+  // The same for any campaign's landing (2026-12-08: Lovable's /lovable), and for every campaign landing at once
+  // (what Overview's LATAM landing leaves out).
+  D.campaignLandingRows = (key, from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isCampaignLanding(key, r.landing_page)) : null);
+  D.otherLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isOtherLanding(r.landing_page)) : null);
   // Coverage row of the paged report ({ rows, parts, truncated }), or null for older loads.
   D.utmCoverage = () => { const s = D.snap('ga4', 'utm_attribution_coverage'); return s && s.rows && s.rows[0] ? s.rows[0] : null; };
   // Non-Internal people by first-touch source / medium / campaign / content, from ph_accounts_utm (accounts
@@ -567,10 +576,10 @@
   };
   A.footer = () => {
     const last = ((S.data && S.data.sources) || []).filter((s) => s.last_sync).map((s) => s.last_sync).sort().pop();
-    const day = (d) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
     const mon = (A.months().find((m) => m.id === S.goalMonth) || {}).label || S.goalMonth;
-    const range = A.isMonthRange() ? `${day(S.from)} to ${day(S.to)}` : `Custom range ${S.from} to ${S.to}`;
-    document.getElementById('foot').textContent = `Month ${mon} · ${range} · grouped ${D.grainName().toLowerCase()} · CRM/product tests ${S.exInt ? 'excluded where classified' : 'included'}; GA4 traffic can include tests · last data load ${last ? U.stamp(last) : 'none'} · Research, Think4Ever LATAM`;
+    const dates = `${U.win(S.from, S.to)} (Month ${mon}${A.isMonthRange() ? '' : ', custom dates'})`;
+    const tests = S.exInt ? 'Internal tests are left out of the HubSpot and PostHog numbers; GA4 traffic still includes them.' : 'Internal tests are included.';
+    document.getElementById('foot').textContent = `Showing ${dates}, grouped ${D.grainName().toLowerCase()}. ${tests} Data last loaded ${last ? U.stamp(last) : 'never'}. Think4Ever Growth research.`;
     const ss = (S.data && S.data.sources) || [];
     document.getElementById('sources-foot').textContent = `${ss.filter((s) => s.state === 'connected').length} of ${ss.length} sources connected`;
   };
@@ -679,7 +688,31 @@
     if (S.data) A.render();
   };
 
+  // The filters say their state in words (2026-12-07): dates that are not the whole Month read "Custom dates" with a
+  // Whole month button, and the summary line says what the page shows (on a phone it is the button that opens the
+  // filters). router.js calls this on every render. Executive hides the dates, Group by and tests, so it shows the Month.
+  A.syncFilters = () => {
+    const custom = !A.isMonthRange();
+    const field = document.getElementById('range-field');
+    if (field && field.classList) field.classList.toggle('is-custom', custom);
+    const label = document.getElementById('range-label');
+    if (label) label.textContent = custom ? 'Custom dates' : 'Dates';
+    const reset = document.getElementById('range-reset');
+    if (reset) reset.hidden = !custom;
+    const summary = document.getElementById('filter-summary');
+    if (!summary) return;
+    const mon = (A.months().find((m) => m.id === S.goalMonth) || {}).label || S.goalMonth;
+    summary.textContent = (A.route ? A.route(S.tab).base : S.tab) === 'executive' ? mon : `${U.win(S.from, S.to)} · ${D.grainName()} · tests ${S.exInt ? 'excluded' : 'included'}`;
+  };
+
   // ---------- header controls
+  document.getElementById('range-reset').addEventListener('click', () => A.setGoalMonth(S.goalMonth));
+  document.getElementById('filter-toggle').addEventListener('click', (e) => {
+    const btn = e.currentTarget, bar = btn.closest('.topbar');
+    const open = !bar.classList.contains('filters-open');
+    bar.classList.toggle('filters-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  });
   document.getElementById('period').addEventListener('change', (e) => { S.ovWin = 'grain'; A.setGrain(e.target.value); });
   document.getElementById('month-pick').addEventListener('change', (e) => A.setGoalMonth(e.target.value));
   for (const id of ['range-from', 'range-to']) document.getElementById(id).addEventListener('change', () => { S.ovWin = 'range'; A.setRange(document.getElementById('range-from').value, document.getElementById('range-to').value); });
@@ -702,6 +735,8 @@
     const storedTab = A.store('t4e-growth-tab');
     S.tab = A.resolve(hash || (storedTab && storedTab !== 'overview' ? storedTab : 'executive'));
     for (const id of ['range-from', 'range-to']) { document.getElementById(id).min = LAUNCH; document.getElementById(id).max = U.today(); }
+    // On a computer the help line of each filter is its tooltip (app.css hides the line there; a phone shows it).
+    if (document.querySelectorAll) document.querySelectorAll('.filter-field').forEach((f) => { const h = f.querySelector('.filter-help'); if (h) f.title = h.textContent; });
     // The saved Month decides the From/To range on boot (whole calendar month, capped at today).
     A.setGoalMonth(A.store('t4e-growth-month') || A.bogotaMonth(), false);
     A.setGrain(A.store('t4e-growth-grain-v2') || 'week');

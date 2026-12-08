@@ -1,12 +1,52 @@
 'use strict';
-/* Hash router: one view module per sidebar item, swapped inside #view. */
+/* Hash router: one view module per sidebar item, swapped inside #view.
+   Growth Dashboard (2026-12-08): the sidebar has Overview (every campaign together), then one group per campaign of
+   public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable) with the same tabs each, then Operate and Data.
+   Tabs: LATAM keeps its bare names (#executive, #acquisition…), so old links and saved tabs still open LATAM; the other
+   campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
+   and Landing of a campaign are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
+   campaign (A.S.campaign). The Sign-up form tab left the dashboard on 2026-12-08; #form opens Overview. */
 (function (A) {
-  const ALIAS = { channels: 'social' };
+  const SECTIONS = [
+    { key: 'executive', label: 'Executive', icon: 'briefcase' },
+    { key: 'acquisition', label: 'Acquisition', icon: 'globe' },
+    { key: 'conversion', label: 'Conversion', icon: 'filter' },
+    { key: 'product', label: 'Product usage', icon: 'cubes' },
+    { key: 'social', label: 'Social and Paid', icon: 'bullhorn' },
+    { key: 'landing', label: 'Landing', icon: 'mobile-screen' },
+    { key: 'pages', label: 'Pages', icon: 'file-lines' },
+    { key: 'targets', label: 'Targets', icon: 'bullseye' },
+  ];
+  A.SECTIONS = SECTIONS;
+  const LATAM_TABS = new Set(SECTIONS.map((s) => s.key));
+  const SHARED = new Set(['product', 'pages', 'targets']); // LATAM views that read A.S.campaign
+  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', latam: 'executive', form: 'overview' };
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeNav = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };
+  const campaigns = () => (A.channels && A.channels.CAMPAIGNS) || [];
+  const owned = (key) => campaigns().find((c) => c.key === key && c.utm);
 
-  A.resolve = (name) => { const n = ALIAS[name] || name; return A.views[n] ? n : 'overview'; };
+  // What a tab opens: the view module (base), the campaign it reads and the title of the page.
+  A.route = (tab) => {
+    const [c, s] = String(tab || '').split('/');
+    const section = SECTIONS.find((x) => x.key === s);
+    const camp = s ? owned(c) : null;
+    if (camp && section) {
+      return { tab, base: SHARED.has(s) ? s : `campaign-${s}`, campaign: camp.key, section: s, title: `${camp.name} · ${section.label}` };
+    }
+    const latam = campaigns().find((x) => x.key === 'latam');
+    const view = A.views[tab];
+    // LATAM's Executive is the campaign Executive with LATAM's data (asked 2026-12-08: the same as Rocket's).
+    if (LATAM_TABS.has(tab)) return { tab, base: tab === 'executive' ? 'campaign-executive' : tab, campaign: 'latam', section: tab, title: `${latam ? latam.name : 'LATAM'} · ${view ? view.title : tab}` };
+    return { tab, base: tab, campaign: null, section: null, title: view ? view.title : tab };
+  };
+  A.resolve = (name) => {
+    let n = ALIAS[name] || name;
+    if (/^latam\//.test(n)) n = n.slice(6);
+    const r = A.route(n);
+    return A.views[r.base] ? n : 'overview';
+  };
   A.go = (name) => {
     const n = A.resolve(name);
     closeNav();
@@ -24,16 +64,40 @@
     if (n !== A.S.tab) A.setTab(n);
   });
 
+  // The campaign groups of the sidebar, drawn from CAMPAIGNS. Each group folds (details); the group of the open tab
+  // opens on every render, the others keep what the person chose. A campaign that has not started says its start day.
+  function drawNav() {
+    const host = document.getElementById('nav-campaigns');
+    if (!host || !host.dataset || host.dataset.drawn) return;
+    const U = A.ui, today = U.today();
+    host.innerHTML = campaigns().map((c) => {
+      const items = SECTIONS.map((s) => {
+        const page = c.key === 'latam' ? s.key : `${c.key}/${s.key}`;
+        return `<button class="nav-item nav-sub" data-page="${U.esc(page)}"><i class="fa-solid fa-${s.icon}"></i>${U.esc(s.label)}</button>`;
+      }).join('');
+      const tag = c.start && c.start > today ? `<span class="nav-tag">${U.esc(U.dshort(c.start))}</span>` : '';
+      return `<details class="nav-group" data-campaign="${U.esc(c.key)}"><summary class="nav-item nav-group-head"><i class="fa-solid fa-${U.esc(c.icon || 'flag')}"></i><span class="nav-group-name">${U.esc(c.name)}</span>${tag}<i class="fa-solid fa-chevron-right nav-caret" aria-hidden="true"></i></summary><div class="nav-group-items">${items}</div></details>`;
+    }).join('');
+    host.dataset.drawn = '1';
+  }
+
   A.render = () => {
-    const S = A.S, view = A.views[S.tab] || A.views.overview;
-    document.body.dataset.page = S.tab;
+    const S = A.S;
+    drawNav();
+    const r = A.route(S.tab);
+    S.campaign = r.campaign;
+    const view = A.views[r.base] || A.views.overview;
+    document.body.dataset.page = r.base;
+    document.body.dataset.campaign = r.campaign || '';
     document.querySelectorAll('#sidebar [data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === S.tab));
-    document.getElementById('page-title').textContent = view.title;
-    document.title = `${view.title} · LATAM Growth`;
+    document.querySelectorAll('#sidebar .nav-group').forEach((g) => { if (g.dataset.campaign === r.campaign) g.open = true; g.classList.toggle('has-active', g.dataset.campaign === r.campaign); });
+    document.getElementById('page-title').textContent = r.title;
+    document.title = `${r.title} · Growth`;
+    if (A.syncFilters) A.syncFilters();
     if (!S.data) return;
     const host = document.getElementById('view');
     const el = document.createElement('div');
-    el.className = `view view-${S.tab} fade-in`;
+    el.className = `view view-${r.base} fade-in`;
     try { el.innerHTML = view.render(); } catch (e) {
       console.error(e);
       el.innerHTML = `<section class="card">${A.ui.empty('This screen could not be drawn', A.ui.esc(e.message), 'triangle-exclamation')}</section>`;
@@ -43,7 +107,7 @@
     A.footer();
   };
 
-  sidebar.addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) A.go(b.dataset.page); });
+  sidebar.addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) A.go(b.dataset.page); });
   document.getElementById('nav-toggle').addEventListener('click', () => { sidebar.classList.add('open'); scrim.classList.add('show'); });
   scrim.addEventListener('click', closeNav);
   document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); A.go(g.dataset.go); } });

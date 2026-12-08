@@ -146,8 +146,10 @@
     const scroll = weighted('ScrollDepth', (r) => clarityNum(r.averageScrollDepth));
     const errors = weighted('ScriptErrorCount', (r) => clarityNum(r.sessionsWithMetricPercentage));
     const dead = weighted('DeadClickCount', (r) => clarityNum(r.sessionsWithMetricPercentage));
+    // Active time: seconds per session with the page in use (EngagementTime, added 2026-12-07).
+    const active = weighted('EngagementTime', (r) => clarityNum(r.activeTime));
     const take = (map, key) => (map.get(key) && map.get(key).w ? map.get(key).s / map.get(key).w : null);
-    return [...groups.values()].map((g) => ({ ...g, scroll: take(scroll, g.key), errors: take(errors, g.key), dead: take(dead, g.key) }))
+    return [...groups.values()].map((g) => ({ ...g, scroll: take(scroll, g.key), errors: take(errors, g.key), dead: take(dead, g.key), active: take(active, g.key) }))
       .sort((a, b) => b.sessions - a.sessions);
   }
   function channelOf(r) { return String(clarityField(r, ['Channel']) || 'Unknown'); }
@@ -165,11 +167,122 @@
   }
   function browserHealth(snap) {
     const scroll = new Map(clarityRows(snap, 'ScrollDepth').map((r) => [String(clarityField(r, ['Browser', 'name'])), clarityNum(r.averageScrollDepth)]));
+    // Active time per session in seconds (EngagementTime, shown here since 2026-12-07).
+    const active = new Map(clarityRows(snap, 'EngagementTime').map((r) => [String(clarityField(r, ['Browser', 'name'])), r.activeTime]));
     return clarityRows(snap, 'ScriptErrorCount').map((r) => {
       const raw = String(clarityField(r, ['Browser', 'name']) || '');
-      return { name: browserLabel(raw), sessions: clarityNum(r.sessionsCount) || 0, errors: clarityNum(r.sessionsWithMetricPercentage), scroll: scroll.has(raw) ? scroll.get(raw) : null };
+      const sessions = clarityNum(r.sessionsCount) || 0;
+      return { name: browserLabel(raw), sessions, errors: clarityNum(r.sessionsWithMetricPercentage), scroll: scroll.has(raw) ? scroll.get(raw) : null,
+        active: active.has(raw) ? asAverageSeconds(active.get(raw), sessions) : null };
     }).filter((r) => r.name).sort((a, b) => b.sessions - a.sessions).slice(0, 8);
   }
+  // Rocket or LATAM (asked by Research on 2026-12-07, after reviewing the campaign-visits task): the Rocket tab and the
+  // Landing tab each show, for their own visits, time, scroll and errors by app and the campaigns that opened (Clarity,
+  // last 72 hours), and the sign-up attempts by origin (GA4, the dates picked). Rocket = a campaign starting with
+  // from-rocket (channels.isRocketCampaign), and for GA4 also an entry on /rocket or /rocket/es; LATAM = the rest.
+  // Since 2026-12-08 one scope per campaign (public/js/channels.js CAMPAIGNS): Lovable like Rocket, and LATAM = no campaign.
+  const SCOPE = {
+    latam: { name: 'LATAM', clarity: (c) => !A.channels.isOtherCampaign(c), ga: (campaign, page) => !(A.channels.isOtherCampaign(campaign) || A.channels.isOtherLanding(page)),
+      what: 'every campaign except Rocket (from-rocket…) and Lovable (from-lovable…), untagged visits included', gaWhat: 'no from-rocket or from-lovable campaign and no entry on /rocket or /lovable' },
+  };
+  for (const c of A.channels.CAMPAIGNS.filter((x) => x.key !== 'latam')) {
+    SCOPE[c.key] = { name: c.name, clarity: (v) => A.channels.isCampaign(c.key, v), ga: (campaign, page) => A.channels.isCampaign(c.key, campaign) || A.channels.isCampaignLanding(c.key, page),
+      what: `campaigns starting with ${c.prefix}`, gaWhat: `a ${c.prefix} campaign or an entry on ${c.landingLabel}` };
+  }
+  const campaignRaw = (r) => String(clarityField(r, ['Campaign']) || '');
+  const keepCampaigns = (snap, keep) => ({ ...snap, rows: ((snap && snap.rows) || []).filter((r) => keep(campaignRaw(r))) });
+  const hasApp = (snap) => clarityRows(snap, 'Traffic').some((r) => clarityField(r, ['Browser']));
+  const clarityWin = (snap) => (snap && snap.from ? ` · ${A.ui.win(snap.from, snap.to)}` : '');
+  const CLARITY_NOTE = 'Active time = seconds per session with the page in use. Scroll = how far down the page, on average. Script errors = share of sessions where the page hit a code error, amber at 5% or more. Clarity’s export is always the last 72 hours and does not follow the date picker.';
+  function appCard(scope) {
+    const U = A.ui, P = SCOPE[scope], byAcq = A.D.snap('clarity', 'by_acquisition');
+    const head = { title: `${P.name} visits by app`, sub: `Last 72 hours · Microsoft Clarity · ${P.what}${clarityWin(byAcq)}` };
+    if (!hasApp(byAcq)) return U.card({ ...head, body: '<p class="card-note">Time, scroll and errors by app arrive with the next Clarity sync.</p>' });
+    const rows = clarityGroups(keepCampaigns(byAcq, P.clarity), (r) => String(clarityField(r, ['Browser']) || '')).filter((g) => g.key && g.sessions > 0).slice(0, 8);
+    return U.card({ ...head, body: (!rows.length ? U.empty(`No ${P.name} visits in the last 72 hours`) : U.table([
+      { t: 'App', f: (g) => U.esc(browserLabel(g.key)) },
+      { t: 'Sessions', num: 1, f: (g) => U.fmt(g.sessions) },
+      { t: 'Active time', num: 1, f: (g) => secondsLabel(g.active) },
+      { t: 'Scroll', num: 1, f: (g) => apiPct(g.scroll) },
+      { t: 'Script errors', num: 1, f: (g) => apiPct(g.errors) },
+    ], rows, (g) => (g.errors != null && g.errors >= WATCH_AT ? 'watch-row' : ''))) + `<p class="card-note">${U.esc(CLARITY_NOTE)}</p>` });
+  }
+  function campaignsCard(scope) {
+    const U = A.ui, P = SCOPE[scope], byAcq = A.D.snap('clarity', 'by_acquisition');
+    const head = { title: scope !== 'latam' ? `${P.name} campaigns that opened` : 'Campaigns that opened', sub: `Channel and campaign · ${P.what}${clarityWin(byAcq)}` };
+    if (!clarityRows(byAcq, 'Traffic').length) return U.card({ ...head, body: '<p class="card-note">Campaign and page detail arrives on the next Clarity sync.</p>' });
+    const all = clarityGroups(byAcq, (r) => `${channelOf(r)}|${campaignOf(r)}`);
+    const mine = all.filter((g) => g.sessions > 0 && P.clarity(campaignRaw(g.sample)));
+    const rocketOut = scope === 'latam' ? all.filter((g) => !P.clarity(campaignRaw(g.sample))).reduce((s, g) => s + g.sessions, 0) : 0;
+    return U.card({ ...head, body: (!mine.length ? U.empty(`No ${P.name} campaign opened in the last 72 hours`) : U.table([
+      { t: 'Channel', f: (g) => U.esc(channelOf(g.sample)) },
+      { t: 'Campaign', f: (g) => U.esc(campaignOf(g.sample)) },
+      { t: 'Sessions', num: 1, f: (g) => U.fmt(g.sessions) },
+      { t: 'Active time', num: 1, f: (g) => secondsLabel(g.active) },
+      { t: 'Scroll', num: 1, f: (g) => apiPct(g.scroll) },
+      { t: 'Script errors', num: 1, f: (g) => apiPct(g.errors) },
+    ], mine.slice(0, 8))) + (rocketOut ? `<p class="card-note">Rocket (from-rocket…) and Lovable (from-lovable…) campaigns are in their own campaign tabs: ${U.fmt(rocketOut)} sessions in these 72 hours.</p>` : '') });
+  }
+  // GA4 sign-up steps on the landing (lib/connectors.js inapp_signup), people per day added up across days.
+  const ATTEMPT = { google_clicked: 'google', signup_submitted: 'email', auth_completed: 'done' };
+  const ORIGIN = { ig: 'Instagram', instagram: 'Instagram', fb: 'Facebook', facebook: 'Facebook', an: 'Audience Network', th: 'Threads', msg: 'Messenger' };
+  const tagged = (c) => { const s = String(c == null ? '' : c).trim().toLowerCase(); return !!s && !/^\(?(not set|none|direct|organic|referral)\)?$/.test(s); };
+  function signupAttempts(scope, from, to) {
+    const D = A.D, S = A.S, CH = A.channels, P = SCOPE[scope];
+    const snap = D.snap('ga4', 'inapp_signup');
+    if (!snap) return null;
+    // Rows synced before 2026-12-07 have no entry page or campaign, so Rocket and LATAM cannot be told apart yet.
+    if (!(snap.rows || []).some((r) => r.landing != null || r.campaign != null)) return { pending: true };
+    const isTest = (source, medium, campaign) => S.exInt && CH.isTest({ source, medium, campaign });
+    // GA4 sends no medium with the sign-up steps, and the team's tests are marked by medium (qa / test / from-rocket-qa-a,
+    // research_test / qa / …), so a step whose source and campaign belong to a test visit is a test too.
+    const pair = (s, c) => `${String(s || '').trim().toLowerCase()}|${String(c || '').trim().toLowerCase()}`;
+    const testPairs = new Set(S.exInt ? D.utmRows().filter((r) => CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign })).map((r) => pair(r.source, r.campaign)) : []);
+    const by = new Map();
+    const row = (src) => {
+      const raw = String(src || '').trim().toLowerCase();
+      const k = !raw || /^\((not set|direct|none)\)$/.test(raw) ? '(no UTM)' : raw;
+      if (!by.has(k)) by.set(k, { source: k, sessions: 0, google: 0, email: 0, done: 0 });
+      return by.get(k);
+    };
+    for (const r of snap.rows || []) {
+      if (r.date < from || r.date > to || !ATTEMPT[r.event] || !P.ga(r.campaign, r.landing) || isTest(r.source, '', r.campaign) || testPairs.has(pair(r.source, r.campaign))) continue;
+      row(r.source)[ATTEMPT[r.event]] += Number(r.users) || 0;
+    }
+    for (const r of D.utmRows(from, to)) {
+      if (!tagged(r.campaign) || !P.ga(r.campaign, r.landing_page) || isTest(r.source, r.medium, r.campaign)) continue;
+      row(r.source).sessions += Number(r.sessions) || 0;
+    }
+    const tried = (r) => r.google + r.email;
+    return { rows: [...by.values()].filter((r) => r.sessions || tried(r) || r.done).sort((a, b) => (b.sessions - a.sessions) || (tried(b) - tried(a))) };
+  }
+  A.signupAttempts = signupAttempts;
+  function attemptsCard(scope) {
+    const U = A.ui, S = A.S, P = SCOPE[scope];
+    const head = { title: `${P.name} sign-up attempts by origin`, right: U.srcPill('ga4', 'events'),
+      sub: `GA4 · ${U.win(S.from, S.to)} · sessions with a UTM and the sign-up steps on the landing, by the visit’s source · ${P.gaWhat}` };
+    const got = signupAttempts(scope, S.from, S.to);
+    if (!got) return U.card({ ...head, body: U.awaiting('ga4') });
+    if (got.pending) return U.card({ ...head, body: '<p class="card-note">The entry page and campaign of each sign-up step arrive with the next GA4 sync. Until then Rocket and LATAM cannot be told apart.</p>' });
+    // Top 12 by sessions, plus any origin below them where someone tried (so a sign-up never drops off the list).
+    const tried = (r) => r.google + r.email, rows = got.rows.filter((r, i) => i < 12 || tried(r) || r.done);
+    return U.card({ ...head, body: (!rows.length ? U.empty(`No ${P.name} visits or sign-up steps in these dates`) : U.table([
+      { t: 'Origin', f: (r) => (ORIGIN[r.source] ? `${U.esc(ORIGIN[r.source])} <span class="text-muted">${U.esc(r.source)}</span>` : U.esc(r.source)) },
+      { t: 'Sessions with a UTM', num: 1, f: (r) => (r.sessions ? U.fmt(r.sessions) : '–') },
+      { t: 'Continue with Google', num: 1, f: (r) => U.fmt(r.google) },
+      { t: 'Email sent', num: 1, f: (r) => U.fmt(r.email) },
+      { t: 'Email code confirmed', num: 1, f: (r) => U.fmt(r.done) },
+      { t: 'Tried ÷ sessions', num: 1, f: (r) => (r.sessions ? U.pct(tried(r) / r.sessions) : '–') },
+    ], rows, (r) => (r.sessions >= 100 && !tried(r) ? 'watch-row' : '')))
+      + `<p class="card-note">People per day, added up across days: someone who comes back another day counts twice. Continue with Google = tapped the Google button (Google then opens its own sign-in, which it can refuse inside the Instagram and Facebook in-app browsers). Email sent = submitted the email form. Email code confirmed = entered the 6-digit code. Origin = the GA4 session source (utm_source): ig Instagram, fb Facebook, an Audience Network, th Threads. Sessions count only visits with a UTM campaign${S.exInt ? ', tests excluded' : ''}. (no UTM) = sign-up steps from visits without a UTM campaign. Amber = 100 sessions or more and nobody tried.${got.rows.length > rows.length ? ` ${U.fmt(rows.length)} of ${U.fmt(got.rows.length)} origins: the rest had a few sessions and no try.` : ''}</p>` });
+  }
+  // Each card on its own, for the campaign tabs (views/campaign.js): Landing shows app and campaigns, Conversion attempts.
+  A.landingCards = { app: appCard, campaigns: campaignsCard, attempts: attemptsCard };
+  // Each campaign's Landing tab (views/campaign.js) block: the same three cards, read for that campaign.
+  A.landingScope = (scope) => A.ui.section(`${SCOPE[scope].name} visitors by app and origin`,
+    `How long ${SCOPE[scope].name} visitors stay in each app and which campaigns opened (Clarity, last 72 hours), and whether each origin tries to sign up (GA4, the dates picked)`,
+    `${appCard(scope)}<div style="margin-top:16px">${campaignsCard(scope)}</div><div style="margin-top:16px">${attemptsCard(scope)}</div>`);
+
   function barCard(title, sub, share) {
     const U = A.ui, C = A.charts;
     const bars = share.items.map((r) => ({ name: r.name, color: r.color, value: r.value, label: U.fmt(r.value) }));
@@ -178,7 +291,7 @@
   function claritySection() {
     const U = A.ui, D = A.D;
     const cl = D.snap('clarity', 'live_insights');
-    const sub = 'Last 72 hours · Microsoft Clarity · this window does not follow the date picker, and these are not GA4 sessions';
+    const sub = 'Last 72 hours · Microsoft Clarity · this window does not follow the date picker, and these are not GA4 sessions · every landing, Rocket included (the LATAM-only tables are further down)';
     if (!cl) return U.section('Where visitors open the site', sub, `<div class="card">${U.awaiting('clarity', 'Where sessions open, how far people scroll, and whether the page throws errors.')}</div>`);
     const traffic = totalRow(cl, 'Traffic') || {};
     const scrollRow = totalRow(cl, 'ScrollDepth') || {};
@@ -226,33 +339,34 @@
     }), 3);
     const byBrowser = D.snap('clarity', 'by_browser');
     const perApp = byBrowser ? browserHealth(byBrowser) : [];
-    const appTable = perApp.length ? `<div class="detail-group" style="margin-top:16px">${U.card({ title: 'Script errors by app', sub: 'Same 72 hours, split by browser · amber when 5% or more of that app’s sessions hit an error', body: U.table([
-      { t: 'App', k: 'name' }, { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) }, { t: 'Script errors', num: 1, f: (r) => apiPct(r.errors) }, { t: 'Scroll', num: 1, f: (r) => apiPct(r.scroll) },
+    const appTable = perApp.length ? `<div class="detail-group" style="margin-top:16px">${U.card({ title: 'Script errors by app', sub: 'Same 72 hours, every visit (Rocket and LATAM), split by browser · active time = seconds per session with the page in use · amber when 5% or more of that app’s sessions hit an error', body: U.table([
+      { t: 'App', k: 'name' }, { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) }, { t: 'Active time', num: 1, f: (r) => secondsLabel(r.active) }, { t: 'Script errors', num: 1, f: (r) => apiPct(r.errors) }, { t: 'Scroll', num: 1, f: (r) => apiPct(r.scroll) },
     ], perApp, (r) => (r.errors != null && r.errors >= WATCH_AT ? 'watch-row' : '')) })}</div>` : '';
     const worked = U.section('Whether the page worked', 'Share of sessions · amber at 5% or more · this is the landing Clarity records, not what people do after login', health + appTable + '<p class="card-note">Dead clicks, rage clicks and quick backs say the page frustrated someone. Script errors say the page failed to run, which matters most inside an in-app browser.</p>');
 
     const byAcq = D.snap('clarity', 'by_acquisition');
     const waiting = '<p class="card-note">Campaign and page detail arrives on the next Clarity sync.</p>';
-    let campaignCard, pageCard;
-    if (byAcq && clarityRows(byAcq, 'Traffic').length) {
-      const campaigns = clarityGroups(byAcq, (r) => `${channelOf(r)}|${campaignOf(r)}`).slice(0, 8).map((g) => ({ channel: channelOf(g.sample), campaign: campaignOf(g.sample), sessions: g.sessions, scroll: g.scroll, errors: g.errors }));
-      const pages = clarityGroups(byAcq, urlOf).filter((g) => g.key).slice(0, 8).map((g) => ({ url: pageParts(g.key).short, kind: pageKind(g.key), sessions: g.sessions, scroll: g.scroll, dead: g.dead, errors: g.errors }));
-      campaignCard = U.card({ title: 'Campaigns that opened', sub: 'Channel and campaign · sessions can land on more than one page', body: U.table([
-        { t: 'Channel', k: 'channel' }, { t: 'Campaign', k: 'campaign' }, { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) }, { t: 'Scroll', num: 1, f: (r) => apiPct(r.scroll) }, { t: 'Script errors', num: 1, f: (r) => apiPct(r.errors) },
-      ], campaigns) });
+    // Campaigns: LATAM only (campaignsCard), Rocket's are in the Rocket tab. Pages: the URL breakdown while a snapshot
+    // still carries it (by_acquisition asked for the URL until 2026-12-07), otherwise Clarity's page list.
+    const campaignCard = campaignsCard('latam');
+    const urlPages = byAcq ? clarityGroups(byAcq, urlOf).filter((g) => g.key) : [];
+    let pageCard;
+    if (urlPages.length) {
+      const pages = urlPages.slice(0, 8).map((g) => ({ url: pageParts(g.key).short, kind: pageKind(g.key), sessions: g.sessions, scroll: g.scroll, dead: g.dead, errors: g.errors }));
       pageCard = U.card({ title: 'Pages they opened', sub: 'Login is the portal or a login path · landing is go.think4ever.com', body: U.table([
         { t: 'Page', k: 'url' }, { t: 'Kind', f: (r) => (r.kind ? U.pill(r.kind === 'Login' ? 'warning' : r.kind === 'Landing' ? 'success' : 'neutral', r.kind) : '') },
         { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) }, { t: 'Scroll', num: 1, f: (r) => apiPct(r.scroll) }, { t: 'Dead clicks', num: 1, f: (r) => apiPct(r.dead) }, { t: 'Script errors', num: 1, f: (r) => apiPct(r.errors) },
       ], pages) });
     } else {
       const popular = popularPages(cl);
-      campaignCard = U.card({ title: 'Campaigns that opened', sub: 'Channel and campaign', body: waiting });
       pageCard = U.card({
-        title: 'Pages they opened', sub: popular.length ? 'From the Clarity page list · scroll and errors arrive with the next sync' : 'Landing, login, or another page',
+        title: 'Pages they opened', sub: popular.length ? 'From the Clarity page list · every visit, Rocket included' : 'Landing, login, or another page',
         body: popular.length ? U.table([{ t: 'Page', f: (r) => U.esc(pageParts(r.url).short) }, { t: 'Kind', f: (r) => (r.kind ? U.pill(r.kind === 'Login' ? 'warning' : r.kind === 'Landing' ? 'success' : 'neutral', r.kind) : '') }, { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) }], popular) : waiting,
       });
     }
-    const which = U.section('Which ad, and which page', 'Last 72 hours · a campaign session and a login session stay separate', `<div class="grid-2">${campaignCard}${pageCard}</div>`);
+    const which = U.section('Which ad, and which page', 'Last 72 hours · LATAM campaigns · a campaign session and a login session stay separate', `<div class="grid-2">${campaignCard}${pageCard}</div>`)
+      + U.section('LATAM visitors by app and origin', 'How long LATAM visitors stay in each app (Clarity, last 72 hours) and whether each origin tries to sign up (GA4, the dates picked) · Rocket’s are in the Rocket tab',
+        `${appCard('latam')}<div style="margin-top:16px">${attemptsCard('latam')}</div>`);
     return opened + worked + which;
   }
 
