@@ -97,7 +97,7 @@ test('each step counts only Rocket: its ads, the /rocket landing and people whos
   const s = byName(A.rocketFunnel(FROM, TO));
   assert.equal(s.Impressions.n, 1000, 'Rocket ads only (here Google Search), not LATAM Google Ads or Meta');
   assert.equal(s['Clicks to the landing'].n, 53, '/rocket and /rocket/es with a campaign network UTM: Google 50 + LinkedIn 3; tests, / and /rocketship left out');
-  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3]]);
+  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 0]]);
   assert.equal(s['Clicks to the landing'].past.visits, 3, 'LinkedIn has no Rocket impressions in step 1');
   assert.equal(s['Clicks to the landing'].pctN, 50);
   assert.equal(s['Clicks to the landing'].past.label, 'with no impression count', 'LinkedIn has no Rocket LinkedIn ad and no Rocket page post in these dates');
@@ -312,6 +312,35 @@ test('the Rocket tab lists the Rocket LinkedIn posts with their own Rank by, Sho
   // No LinkedIn posts synced: no card.
   A.S.data.snapshots = A.S.data.snapshots.filter((s) => s.key !== 'posts');
   assert.doesNotMatch(rocketTabs(A), /rocket-posts/);
+});
+
+test('Reddit Ads (from-rocket-reddit) counts in the Rocket funnel, spend and channels, and never in LATAM', () => {
+  const A = dashboard(); fixture(A);
+  const latamBefore = byName(A.campaignFunnel('latam', FROM, TO));
+  A.S.data.metrics.push(
+    m('reddit_ads_rocket', 'ad_impressions', 5000, 'campaign', 'from-rocket-reddit'),
+    m('reddit_ads_rocket', 'ad_clicks', 40, 'campaign', 'from-rocket-reddit'),
+    m('reddit_ads_rocket', 'ad_spend', 23.45, 'campaign', 'from-rocket-reddit'),
+    m('ga4', 'ga_paid_sessions', 30, 'platform', 'reddit_ads_rocket'));
+  A.S.data.snapshots.find((x) => x.key === 'utm_attribution').rows.push(
+    ga('/rocket', 'reddit', 'paid_social', 'from-rocket-reddit', 30), ga('/latam', 'reddit', 'community', 'developer_network_co_202611', 7));
+  const s = byName(A.rocketFunnel(FROM, TO));
+  assert.equal(s.Impressions.n, 6000, 'Google Search 1000 + Reddit 5000');
+  assert.match(s.Impressions.src, /Reddit Ads 5,000/);
+  assert.equal(s['Clicks to the landing'].n, 83, 'Google 50 + LinkedIn 3 + Reddit 30');
+  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 30]]);
+  assert.deepEqual(plain(s['Clicks to the landing'].past.channels), ['LinkedIn'], 'Reddit visits count against its impressions');
+  const html = rocketTabs(A);
+  assert.match(html, /\$73\.45/, 'Rocket ad spend = Google 50 + Reddit 23.45');
+  assert.match(html, /Reddit Ads 40/, 'Reddit clicks in the clicks by platform');
+  assert.match(html, /Cost per account · Reddit Ads/);
+  const table = html.slice(html.indexOf('Rocket by channel'), html.indexOf('card pieces'));
+  assert.match(table, /Reddit ads/);
+  assert.doesNotMatch(table, /spend not connected|NaN|undefined/);
+  // LATAM: the Reddit ads and the organic Reddit visit to /latam change nothing paid.
+  const latam = byName(A.campaignFunnel('latam', FROM, TO));
+  assert.equal(latam.Impressions.n, latamBefore.Impressions.n);
+  assert.equal(latam['Clicks to the landing'].n, latamBefore['Clicks to the landing'].n);
 });
 
 test('every paid and organic Rocket campaign counts in step 1, so the top of the funnel is not below the clicks', () => {

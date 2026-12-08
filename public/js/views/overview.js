@@ -13,6 +13,8 @@
     { label: 'Meta', match: (r) => A.channels.isMetaPaid(r) },
     { label: 'Google Ads', match: (r) => lower(r.source) === 'google' && lower(r.medium) === 'cpc' },
     { label: 'LinkedIn', match: (r) => lower(r.source) === 'linkedin' },
+    // Reddit Ads (2026-12-08): reddit with a paid medium. Organic Reddit posts (medium community) stay organic.
+    { label: 'Reddit', match: (r) => lower(r.source) === 'reddit' && A.paid.paidMedium(r.medium) },
   ];
   // Origin of the other landing sessions (organic and other sources), first match wins.
   const ORIGINS = [
@@ -513,10 +515,12 @@
       { name: 'Meta Ads', imp: ['meta', 'ad_impressions'], clk: ['meta', 'ad_outbound_clicks'], kind: 'outbound clicks', fromUtm: (r) => A.channels.isMetaPaid(r) },
       { name: 'Google Ads', imp: ['google_ads', 'ad_impressions'], clk: ['google_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => low(r.source) === 'google' && low(r.medium) === 'cpc' },
       { name: 'LinkedIn Ads', imp: ['linkedin_ads', 'ad_impressions'], clk: ['linkedin_ads', liClicks], kind: 'landing page clicks', fromUtm: (r) => low(r.source) === 'linkedin' && /^(paid|cpc|ppc)/.test(low(r.medium)) },
+      { name: 'Reddit Ads', imp: ['reddit_ads', 'ad_impressions'], clk: ['reddit_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => low(r.source) === 'reddit' && A.paid.paidMedium(r.medium) },
       { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true, fromUtm: (r) => low(r.source) === 'linkedin' && (!D.has('linkedin_ads', 'ad_impressions') || !/^(paid|cpc|ppc)/.test(low(r.medium))) },
-    ].filter((c) => D.has(c.imp[0], c.imp[1])).map(({ fromUtm, ...c }) => {
+    // A platform shows when it or one of its campaigns has the metric (Reddit Ads runs only Rocket so far).
+    ].filter((c) => withCampaigns(c.imp[0]).some((k) => D.has(k, c.imp[1]))).map(({ fromUtm, ...c }) => {
       const imp = sumOf(c.imp[0], c.imp[1]);
-      const clicks = D.has(c.clk[0], c.clk[1]) ? sumOf(c.clk[0], c.clk[1]) : null;
+      const clicks = withCampaigns(c.clk[0]).some((k) => D.has(k, c.clk[1])) ? sumOf(c.clk[0], c.clk[1]) : null;
       const mine = utm ? utm.filter(fromUtm) : null;
       const sessions = mine ? mine.reduce((t, r) => t + (Number(r.sessions) || 0), 0) : null;
       const byPiece = {};

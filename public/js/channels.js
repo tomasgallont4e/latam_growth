@@ -37,13 +37,13 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // (landing, on the GA4 entry page, query string ignored); LATAM is everything no other campaign claims, untagged
   // visits included. sources = the names lib/latamScope.js and lib/connectors.js give each paid platform's rows of
   // that campaign, so its spend never adds to LATAM. Lovable (from-lovable…, go.think4ever.com/lovable) launches on
-  // 2026-12-10 on the same ad accounts as Rocket.
+  // 2026-12-10 on the same ad accounts as Rocket. Reddit Ads (reddit_ads) added 2026-12-08 with from-rocket-reddit.
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
     { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
-      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket' } },
+      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket' } },
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utm: /^from[-_]lovable([-_]|$)/, landing: /^\/lovable(\/es)?\/?$/i, landingLabel: '/lovable and /lovable/es',
-      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable' } },
+      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything

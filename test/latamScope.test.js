@@ -24,7 +24,7 @@ test('Rocket campaigns are their own channel and their own source on every ad pl
   const out = separateRocket(rows);
   assert.equal(ROCKET_SOURCE, 'google_ads_rocket');
   assert.deepEqual(out.map((r) => r.source), [ROCKET_SOURCE, 'google_ads', 'google_ads', ROCKET_SOURCES.meta, 'meta', 'meta', ROCKET_SOURCES.linkedin_ads, 'linkedin', 'ga4']);
-  assert.deepEqual(ROCKET_SOURCES, { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket' });
+  assert.deepEqual(ROCKET_SOURCES, { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket' });
   assert.equal(rows[0].source, 'google_ads', 'the stored rows are not changed');
 });
 
@@ -49,7 +49,7 @@ test('Lovable campaigns are their own campaign, channel and source, apart from R
     { source: 'meta', metric: 'ad_spend', date: '2026-12-10', dim: 'campaign', dim_value: 'launch_latam_202611', value: 3 },
   ];
   assert.deepEqual(separateCampaigns(rows).map((r) => r.source), ['google_ads_lovable', 'meta_lovable', 'linkedin_ads_lovable', 'meta_rocket', 'meta']);
-  assert.deepEqual(CAMPAIGN_SOURCES.lovable, { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable' });
+  assert.deepEqual(CAMPAIGN_SOURCES.lovable, { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' });
   assert.equal(campaignOfRow(rows[4]), null);
 });
 
