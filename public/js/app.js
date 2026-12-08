@@ -227,6 +227,38 @@
     }
     return { ...g, cumulative: cum + g.value, cumulativeLatam: cumLatam + g.latam, cumulativeFrom: LAUNCH };
   };
+  // Goal of a date range (asked 2026-12-08: goals follow the dates when they are typed in From/To or Group by is Quarterly
+  // or Yearly). Each campaign's monthly goal (LATAM: its part of the overall goal; Rocket, Lovable: Targets) is prorated by
+  // the days of that month inside the range, counted from the campaign's start day when it starts inside the month, so
+  // Oct 1 – Dec 8 = October + November + 8/31 of December. goal = the whole range; required = the same up to today
+  // (the minimum to date). parts = the same per campaign; months = each month's share. A full month's goal equals
+  // D.goalAccounts(month).goal.
+  D.goalRange = (from, to) => {
+    const today = U.today(), upTo = to > today ? today : to;
+    const camps = (A.channels && A.channels.CAMPAIGNS) || [];
+    const parts = {}, months = [];
+    for (const c of camps) parts[c.key] = { key: c.key, name: c.name, goal: 0, required: 0 };
+    for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = nextMonthId(m)) {
+      const g = goalMonthCore(m), first = `${m}-01`, last = U.endOfMonth(m);
+      let share = 0;
+      for (const c of camps) {
+        const G = c.key === 'latam' ? g.latamGoal : ((g.campaignGoals || []).find((x) => x.name === c.name) || {}).value;
+        const s = c.start && c.start > first ? c.start : first;
+        if (!(G > 0) || s > last) continue;
+        const span = U.diffDays(s, last) + 1;
+        const a = from > s ? from : s, b = to < last ? to : last, bu = upTo < last ? upTo : last;
+        const days = b >= a ? U.diffDays(a, b) + 1 : 0, daysUp = bu >= a ? U.diffDays(a, bu) + 1 : 0;
+        parts[c.key].goal += (G * days) / span;
+        parts[c.key].required += (G * daysUp) / span;
+        share += (G * days) / span;
+      }
+      const mFrom = from > first ? from : first, mTo = to < last ? to : last;
+      months.push({ month: m, goal: share, days: mTo >= mFrom ? U.diffDays(mFrom, mTo) + 1 : 0, of: U.diffDays(first, last) + 1 });
+    }
+    const list = Object.values(parts);
+    const goal = list.reduce((s, p) => s + p.goal, 0), required = list.reduce((s, p) => s + p.required, 0);
+    return { from, to, upTo, goal: goal || null, required: goal ? required : null, parts, months };
+  };
   // Daily cumulative sign-ups for the Month vs the 500K goal. Same population and window as
   // D.goalAccounts (External ph_accounts, internal always excluded, month start to last covered day),
   // so the last value equals the goal-card number. Days without data yet stay null (drawn empty).

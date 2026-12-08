@@ -297,6 +297,10 @@
     const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket or from-lovable)' : `paid campaigns starting ${prefix}`;
     const whereLanding = latam ? 'go.think4ever.com without /rocket and /lovable' : landingLabel;
     const lCount = latam && steps[2] && steps[2].n != null ? steps[2].n : lSessions;
+    // LATAM's accounts are its funnel step 5 (Overview's rule, the Campaigns table and Goal per campaign): it also reads
+    // the days before first-touch UTMs reach PostHog, when every account was LATAM. From the ads and verified need the
+    // UTM, so they count from ATTRIBUTION_FROM.
+    const accShown = latam && steps[4] && steps[4].n != null ? steps[4].n : accounts;
     const out = {};
     out.kpis = U.kpiRow([
       U.kpi({ label: 'Ad spend', source: 'Ads', hero: true, value: U.money(spend), spark: D.series(sumDays('ad_spend')),
@@ -305,14 +309,28 @@
         compare: `${byPlat('clicks', U.fmt) || '–'} · ${U.fmt(impressions)} ad impressions · CTR ${U.pct(impressions ? clicks / impressions : null)} · CPC ${U.money(P.cost(spend, clicks))}${posts && posts.posts ? ` · LinkedIn page posts ${U.fmt(posts.impressions)} organic impressions` : ''}` }),
       U.kpi({ label: 'Landing sessions', source: 'GA4', value: U.fmt(lCount),
         compare: `${whereLanding}, any origin · ${latam ? `${U.fmt(steps[1] ? steps[1].n : null)} from campaign links (Meta Ads, Google Ads, LinkedIn)` : `${U.fmt(lMine)} with a ${prefix} campaign`} · ${adSessions == null ? 'sessions from the ads pending' : `${U.fmt(adSessions)} from the ads (${byPlat('sessions', U.fmt)})`}` }),
-      rAcc ? U.kpi({ label: latam ? 'Accounts · LATAM' : `Accounts · ${c.name} channel`, source: 'PostHog', value: U.fmt(accounts),
-        compare: `${latam ? 'First-touch campaign not Rocket or Lovable, no UTM included' : `First-touch campaign starting ${prefix}`} · ${U.fmt(adAccounts)} from the ads · ${verified == null ? '–' : U.fmt(verified)} verified · internal excluded` })
+      (rAcc || accShown != null) ? U.kpi({ label: latam ? 'Accounts · LATAM' : `Accounts · ${c.name} channel`, source: 'PostHog', value: U.fmt(accShown),
+        compare: `${latam ? 'First-touch campaign not Rocket or Lovable, no UTM included' : `First-touch campaign starting ${prefix}`} · ${rAcc ? U.fmt(adAccounts) : '–'} from the ads · ${verified == null ? '–' : U.fmt(verified)} verified · internal excluded${latam && from < ATTRIBUTION_FROM ? ` · from the ads and verified count from ${U.dshort(ATTRIBUTION_FROM)}, when first-touch UTMs start` : ''}` })
         : U.kpi({ label: latam ? 'Accounts · LATAM' : `Accounts · ${c.name} channel`, source: 'PostHog', value: '–', compare: accPending }),
-      U.kpi({ label: 'Cost per account · ads', source: 'Ads · PostHog', value: adAccounts ? U.money(P.cost(spend, adAccounts)) : '–',
-        compare: adAccounts ? `${U.money(spend)} ÷ ${U.fmt(adAccounts)} accounts from the ads · ${adVerified ? `${U.money(P.cost(spend, adVerified))} per verified` : 'none verified yet'} · an upper bound: sign-ups that lost the UTM are not counted` : 'No account from the ads in these dates' }),
       U.kpi({ label: 'Avg. time on site · landing', source: 'GA4', value: lTime ? U.duration(lTime.avg) : '–',
         compare: lTime ? `Average session duration of the ${U.fmt(lTime.sessions)} sessions that entered on ${whereLanding} · ${U.duration(lTime.engaged)} engaged per session${lTimeMine && !latam ? ` · with a ${prefix} campaign ${U.duration(lTimeMine.avg)}` : ''}` : (utmSnap ? 'Session duration arrives with the next GA4 sync' : 'Waiting for GA4') }),
-    ], 6);
+    ], 5);
+    // Cost per account by ad platform (asked 2026-12-08: one cost per platform, not one blended number): the platform's
+    // spend ÷ the accounts whose first touch was that platform's ads. Those accounts exist from ATTRIBUTION_FROM, so the
+    // spend is read from the same day.
+    const costFrom = aFrom > from ? aFrom : from;
+    const prCost = attrOk ? paidOf(c, costFrom, to) : null;
+    out.costs = U.kpiRow(PLATFORMS.map((p) => {
+      const sp = prCost ? (prCost.rows.find((x) => x.key === p.key) || {}).spend : null;
+      const n = rAcc ? people(rAcc.filter((r) => channelOf(r) === p.channel)) : null;
+      const nv = rVer ? people(rVer.filter((r) => channelOf(r) === p.channel)) : null;
+      const since = costFrom > from ? ` · spend and accounts from ${U.dshort(costFrom)}, when first-touch UTMs start` : '';
+      const pAds = /ads$/i.test(p.short) ? p.short : `${p.short} ads`;
+      return U.kpi({ label: `Cost per account · ${p.short}`, source: 'Ads · PostHog', value: n && sp != null ? U.money(P.cost(sp, n)) : '–',
+        compare: !attrOk ? accPending
+          : n ? `${U.money(sp)} ÷ ${U.fmt(n)} ${n === 1 ? 'account' : 'accounts'} from ${pAds} · ${nv ? `${U.money(P.cost(sp, nv))} per verified` : 'none verified yet'}${since}`
+            : `${sp ? `${U.money(sp)} spent, ` : ''}no account from ${pAds} in these dates${since}` });
+    }), 3);
 
     // The Overview funnel, same 7 steps, read for the campaign.
     if (steps[2]) steps[2].detail = K.originDetail(steps);
@@ -503,6 +521,7 @@
       + A.ui.section(`${c.product || c.name} campaign`, c.key === 'latam'
         ? `${k.win} · LATAM = every campaign and visit that is not Rocket or Lovable: their campaigns, landings and accounts are read in their own tabs.`
         : `${k.win} · ${A.ui.esc(c.name)} = campaigns starting with ${A.ui.esc(c.prefix)}, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${A.ui.esc(k.startNote)}`, k.kpis)
+      + A.ui.section('Cost per account by ad platform', `${k.win} · each platform's spend ÷ the accounts whose first-touch UTM is its ads · an upper bound: sign-ups that lost the UTM are not counted`, k.costs)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, the same as Overview, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + A.ui.section('Details', `Day by day, every paid ${A.ui.esc(c.name)} campaign (Google Ads, Meta, LinkedIn Ads)`, `<div class="detail-group">${k.daily}</div>`),
     acquisition: (c, k) => soon(c)

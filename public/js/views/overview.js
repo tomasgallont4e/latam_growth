@@ -162,12 +162,17 @@
     const loaded = g.status === 'loaded';
     const pending = '<span class="kpi-awaiting">Pending</span>';
     const num = (v) => `<b class="ov-stat-num">${U.fmt(v)}</b>`;
-    const share = (part, whole) => U.esc(U.pct(whole ? part / whole : 0, 1));
     const { byRange, pw } = periodWindow(month);
     const pOk = D.covered('posthog', 'account_coverage', pw.from, pw.to);
     const pVal = pOk ? D.sum('posthog', 'ph_accounts', (r) => r.dim === 'account_type' && r.dim_value !== 'Internal', pw.from, pw.to) : null;
-    const pMarkets = new Set(Object.keys((S.data && S.data.goalPlan && S.data.goalPlan.countries) || {}));
-    const pLatam = pOk ? D.sum('posthog', 'ph_accounts_geo', (r) => r.dim === 'country' && pMarkets.has(r.dim_value), pw.from, pw.to) : null;
+    // By campaign (2026-12-08): each campaign's accounts in the same window, step 5 of its funnel (A.campaignFunnel).
+    // LATAM = no Rocket or Lovable campaign, no UTM included, so the campaigns add up to the total. It replaces the old
+    // "of which LATAM" by country (the 11 plan markets), which read as a second, different LATAM number.
+    const split = (from, to) => (A.campaignFunnel ? A.channels.CAMPAIGNS.filter((c) => c.start <= to).map((c) => { const st = A.campaignFunnel(c.key, from, to)[4]; return `${U.esc(c.name)} ${st && st.n != null ? U.fmt(st.n) : '–'}`; }).join(' · ') : '');
+    // Goals follow the dates (2026-12-08) when they were typed in From/To or Group by spans several months (Quarterly,
+    // Yearly): the goal of the selected period = each month's goal prorated by its days in the period (D.goalRange).
+    const gw = byRange || pw.grain === 'year' || pw.grain === 'quarter';
+    const rg = gw && D.goalRange ? D.goalRange(pw.from, pw.to) : null;
     const cumOk = loaded && g.cumulative != null;
     const paceOk = p.status === 'loaded' && p.goal > 0;
     // Cumulative accounts per day of the Month, drawn small beside the month total.
@@ -179,23 +184,35 @@
     const cell = (cls, label, value, hint) => `<div class="ov-stat ${cls}"><span class="ov-stat-label">${label}</span><div class="ov-stat-value">${value}</div><small class="ov-stat-hint">${hint}</small></div>`;
     const monthCell = cell('ov-stat-month', `This month · ${U.esc(mName)}`,
       loaded ? `${num(g.value)}<span class="ov-stat-unit">accounts created</span>${spark}` : pending,
-      loaded ? `of which LATAM: ${U.fmt(g.latam)} (${U.esc(U.pct(g.latamShare || 0, 1))})` : U.esc(g.reason || 'Coverage unavailable.'));
+      loaded ? split(g.from, g.to) : U.esc(g.reason || 'Coverage unavailable.'));
     const periodCell = cell('ov-stat-period', byRange ? 'Selected dates · Accounts created' : `Selected period · ${U.esc(PERIOD_LABEL[pw.grain] || D.grainName())}`,
       pOk ? num(pVal) : pending,
-      pOk ? `of which LATAM: ${U.fmt(pLatam)} (${share(pLatam, pVal)}) · ${U.esc(U.win(pw.from, pw.to))}${byRange ? ' · the dates typed at the top' : ''}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`);
+      pOk ? `${split(pw.from, pw.to)} · ${U.esc(U.win(pw.from, pw.to))}${byRange ? ' · the dates typed at the top' : ''}` : `Account coverage unavailable for ${U.esc(U.win(pw.from, pw.to))}; not zero.`);
     const cumCell = cell('ov-stat-cum', 'Cumulative since launch',
       cumOk ? num(g.cumulative) : pending,
-      cumOk ? `of which LATAM: ${U.fmt(g.cumulativeLatam)} (${share(g.cumulativeLatam, g.cumulative)}) · ${U.esc(U.win(g.cumulativeFrom, g.to))}` : 'Needs account coverage for every month since launch; not zero.');
+      cumOk ? `${split(g.cumulativeFrom, g.to)} · ${U.esc(U.win(g.cumulativeFrom, g.to))}` : 'Needs account coverage for every month since launch; not zero.');
     const prevCell = cell('ov-stat-prev', 'vs previous month', loaded ? A.goalPrevHtml(g) : '–', U.esc(A.goalPrevHint(g)));
     const paceTip = paceOk ? `Versus the minimum to date: ${U.fmt(Math.ceil(p.required))} (goal × day ÷ days in month)` : '';
     const pace = paceOk ? ` <span class="gp-status gp-${p.ahead ? 'ahead' : 'behind'}" title="${U.esc(paceTip)}">${U.icon(p.ahead ? 'arrow-trend-up' : 'arrow-trend-down')} ${p.ahead ? 'Ahead' : 'Behind'} · ${p.ahead ? '+' : '−'}${U.fmt(Math.round(Math.abs(p.delta)))}<span class="sr-only"> ${U.esc(paceTip)}</span></span>` : '';
-    const goalCell = cell('ov-stat-goal', 'Monthly goal',
-      g.goal ? `<b class="ov-stat-num is-goal">${U.fmt(g.goal)}</b>${loaded ? pace : ''}` : '–',
-      !g.goal ? 'No monthly goal saved in Targets.' : `${loaded ? `${U.esc(C.sharePct(g.value / g.goal))} reached · ` : ''}${U.esc(A.goalSourceText(g))}`);
+    let goalCell;
+    if (rg) {
+      const rOk = pOk && rg.goal > 0, ahead = rOk && pVal >= rg.required;
+      const rTip = rOk ? `Versus the minimum to date: ${U.fmt(Math.ceil(rg.required))} (each month's goal × its days to date ÷ its days)` : '';
+      const rPace = rOk ? ` <span class="gp-status gp-${ahead ? 'ahead' : 'behind'}" title="${U.esc(rTip)}">${U.icon(ahead ? 'arrow-trend-up' : 'arrow-trend-down')} ${ahead ? 'Ahead' : 'Behind'} · ${ahead ? '+' : '−'}${U.fmt(Math.round(Math.abs(pVal - rg.required)))}<span class="sr-only"> ${U.esc(rTip)}</span></span>` : '';
+      const byMonth = rg.months.filter((m) => m.goal > 0).map((m) => `${U.monthName(m.month).slice(0, 3)} ${U.fmt(Math.round(m.goal))}${m.days < m.of ? ` (${m.days} of ${m.of} days)` : ''}`).join(' + ');
+      goalCell = cell('ov-stat-goal', `Goal · ${byRange ? 'selected dates' : U.esc(PERIOD_LABEL[pw.grain] || D.grainName())}`,
+        rg.goal ? `<b class="ov-stat-num is-goal">${U.fmt(Math.round(rg.goal))}</b>${rPace}` : '–',
+        !rg.goal ? 'No goal saved for these months.' : `${rOk ? `${U.esc(C.sharePct(pVal / rg.goal))} reached · ` : ''}${U.esc(U.win(pw.from, pw.to))} · monthly goals by day: ${U.esc(byMonth)}`);
+    } else {
+      goalCell = cell('ov-stat-goal', 'Monthly goal',
+        g.goal ? `<b class="ov-stat-num is-goal">${U.fmt(g.goal)}</b>${loaded ? pace : ''}` : '–',
+        !g.goal ? 'No monthly goal saved in Targets.' : `${loaded ? `${U.esc(C.sharePct(g.value / g.goal))} reached · ` : ''}${U.esc(A.goalSourceText(g))}`);
+    }
     const def = 'Monthly · External accounts created, sign-ups once per person (first account_created or $identify, all hosts, all countries) · internal accounts always excluded · America/Bogota';
-    const cells = byRange ? [periodCell, monthCell, cumCell, prevCell, goalCell] : [monthCell, periodCell, cumCell, prevCell, goalCell];
-    return `<section class="card ov-status" aria-label="${U.esc(`Overall goal · ${mName}`)}"><div class="ov-status-head"><span class="ov-status-title">Overall goal · ${U.esc(mName)}<span class="ov-status-def" title="${U.esc(def)}">${U.icon('circle-info')}<span class="sr-only">${U.esc(def)}</span></span></span>`
-      + `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button></div><div class="ov-status-row${byRange ? ' is-range' : ''}">${cells.join('')}</div></section>`;
+    const cells = gw ? [periodCell, monthCell, cumCell, prevCell, goalCell] : [monthCell, periodCell, cumCell, prevCell, goalCell];
+    const head = `Overall goal · ${rg ? U.win(pw.from, pw.to) : mName}`;
+    return `<section class="card ov-status" aria-label="${U.esc(head)}"><div class="ov-status-head"><span class="ov-status-title">${U.esc(head)}<span class="ov-status-def" title="${U.esc(def)}">${U.icon('circle-info')}<span class="sr-only">${U.esc(def)}</span></span></span>`
+      + `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button></div><div class="ov-status-row${gw ? ' is-range' : ''}">${cells.join('')}</div></section>`;
   }
 
   // Sign-ups vs the goal day by day for the global Month (D.goalDaily) and the collapsible monthly history.
@@ -709,23 +726,30 @@
   // Every campaign side by side (2026-12-08, Growth Dashboard), in the funnel window: what it spent and what it brought.
   // LATAM = this funnel read for LATAM alone, with LATAM's own ad rows (D.paidTotals); Rocket and Lovable = their tabs'
   // numbers (A.campaignTotals, views/campaign.js). Ad spend and impressions are paid only, in US dollars.
-  // Goal per campaign (asked 2026-12-08): accounts created in the Month by each campaign against its monthly goal.
-  // LATAM's goal is its part of the strip's (Targets, else the 500K plan); Rocket and Lovable read the accounts goal saved in Targets
-  // with the campaign as the level (A.targets.accountGoal). Accounts = step 5 of each campaign's funnel
-  // (A.campaignFunnel): External people whose first-touch campaign is the campaign's; LATAM = no Rocket or Lovable
-  // campaign, no UTM included. A campaign that starts inside the Month counts, and paces, from its start day.
+  // Goal per campaign (asked 2026-12-08): accounts created by each campaign against its goal. The window is the Month,
+  // or the selected period when goals follow the dates (typed in From/To, or Group by Quarterly or Yearly; statusCard).
+  // LATAM's goal is its part of the strip's (Targets, else the 500K plan); Rocket and Lovable read the accounts goal saved
+  // in Targets with the campaign as the level (A.targets.accountGoal). Over a period, each month's goal is prorated by its
+  // days in the period (D.goalRange). Accounts = step 5 of each campaign's funnel (A.campaignFunnel): External people
+  // whose first-touch campaign is the campaign's; LATAM = no Rocket or Lovable campaign, no UTM included. A campaign that
+  // starts inside the window counts, and paces, from its start day.
   function campaignGoalsCard() {
     const U = A.ui, D = A.D, S = A.S, T = A.targets;
     if (!A.campaignFunnel) return ''; // views/campaign.js not loaded
-    const month = S.goalMonth, mName = U.monthName(month);
-    const first = `${month}-01`, last = U.endOfMonth(month), today = U.today();
+    const month = S.goalMonth, mName = U.monthName(month), today = U.today();
+    const { byRange, pw } = periodWindow(month);
+    const rg = (byRange || pw.grain === 'year' || pw.grain === 'quarter') && D.goalRange ? D.goalRange(pw.from, pw.to) : null;
     const g = D.goalAccounts(month);
-    const to = g.to || [last, today].sort()[0];
+    const first = rg ? pw.from : `${month}-01`, last = rg ? pw.to : U.endOfMonth(month);
+    const to = rg ? (pw.to > today ? today : pw.to) : g.to || [last, today].sort()[0];
     const cards = A.channels.CAMPAIGNS.map((c) => {
       const go = c.key === 'latam' ? 'executive' : `${c.key}/executive`;
-      const saved = c.key === 'latam' ? null : T && T.accountGoal ? T.accountGoal(month, c.name) : null;
-      const goal = c.key === 'latam' ? g.latamGoal : saved ? saved.value : null;
-      const goalText = c.key === 'latam' ? `${g.goalSource === 'targets' ? 'Goal from Targets · level LATAM' : g.goalSource === 'default' ? 'Default 500K plan' : 'No goal saved'} · part of the overall goal above` : saved ? `Goal from Targets · level ${c.name} · part of the overall goal above` : 'No goal saved in Targets';
+      const part = rg ? rg.parts[c.key] : null;
+      const saved = rg || c.key === 'latam' ? null : T && T.accountGoal ? T.accountGoal(month, c.name) : null;
+      const goal = rg ? (part && part.goal > 0 ? part.goal : null) : c.key === 'latam' ? g.latamGoal : saved ? saved.value : null;
+      const goalText = rg ? (goal ? 'Monthly goals prorated by day · part of the overall goal above' : 'No goal saved for these months')
+        : c.key === 'latam' ? `${g.goalSource === 'targets' ? 'Goal from Targets · level LATAM' : g.goalSource === 'default' ? 'Default 500K plan' : 'No goal saved'} · part of the overall goal above`
+          : saved ? `Goal from Targets · level ${c.name} · part of the overall goal above` : 'No goal saved in Targets';
       const from = c.start > first ? c.start : first;
       const upcoming = from > today || from > last;
       const steps = !upcoming && from <= to ? A.campaignFunnel(c.key, from, to) : null;
@@ -736,21 +760,21 @@
       const projected = actual != null && elapsed ? (ongoing ? (actual / elapsed) * span : actual) : null;
       const pr = goal && projected != null ? projected / goal : null;
       const status = pr == null ? 'none' : pr >= 1 ? 'green' : pr >= 0.9 ? 'yellow' : 'red';
-      const required = goal && elapsed ? (goal * elapsed) / span : null;
+      const required = !goal || !elapsed ? null : rg ? part.required : (goal * elapsed) / span;
       let meta;
       if (upcoming) meta = `<span>Starts on ${U.esc(U.dshort(c.start))}</span>`;
       else if (actual == null) meta = '<span>Waiting for the next PostHog sync; not zero</span>';
       else if (!goal) meta = `<span>${U.esc(U.win(from, to))}</span><span>Set a goal in Targets</span>`;
-      else if (ongoing) meta = `<span>${actual >= required ? 'Ahead' : 'Behind'} by <b>${U.fmt(Math.round(Math.abs(actual - required)))}</b> · pace to month end <b>${U.fmt(Math.round(projected))}</b></span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
-      else meta = `<span>Month closed</span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
+      else if (ongoing) meta = `<span>${actual >= required ? 'Ahead' : 'Behind'} by <b>${U.fmt(Math.round(Math.abs(actual - required)))}</b> · pace to ${rg ? 'the end of these dates' : 'month end'} <b>${U.fmt(Math.round(projected))}</b></span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
+      else meta = `<span>${rg ? 'Period closed' : 'Month closed'}</span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
       const width = ratio != null ? Math.min(100, Math.max(0, ratio * 100)) : 0;
       return `<div class="goal-card st-${status}"><div class="goal-top"><span><a href="#${U.esc(go)}" data-go="${U.esc(go)}">${U.esc(c.name)}</a></span>${T && T.statusPill ? T.statusPill({ key: 'total_signups', status, upcoming }) : ''}</div>`
-        + `<div class="goal-nums"><span class="goal-actual">${actual == null ? '–' : U.fmt(actual)}</span><span class="goal-target">${goal ? `of ${U.fmt(goal)} accounts` : 'accounts · no goal'}</span></div>`
+        + `<div class="goal-nums"><span class="goal-actual">${actual == null ? '–' : U.fmt(actual)}</span><span class="goal-target">${goal ? `of ${U.fmt(Math.round(goal))} accounts` : 'accounts · no goal'}</span></div>`
         + `<div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(width)}" aria-label="${U.esc(`${c.name} accounts goal progress`)}"><i style="width:${width.toFixed(1)}%"></i></div>`
         + `<div class="goal-meta">${meta}</div><small class="text-muted">${U.esc(goalText)}</small></div>`;
     }).join('');
-    const def = 'Accounts = External people whose first-touch campaign is the campaign\'s (PostHog first account_created or $identify), internal excluded. LATAM = no Rocket or Lovable campaign, no UTM included. Pace = goal × days elapsed ÷ days from the start day (the 1st, or the campaign start) to month end.';
-    return U.card({ title: `Goal per campaign · ${mName}`, sub: `${U.win(first, to)} · accounts created against each campaign's monthly goal`,
+    const def = `Accounts = External people whose first-touch campaign is the campaign's (PostHog first account_created or $identify), internal excluded. LATAM = no Rocket or Lovable campaign, no UTM included. ${rg ? 'Goal = each month\'s goal × its days in these dates ÷ its days (from the campaign start when it starts inside the month). Pace = the same up to today.' : 'Pace = goal × days elapsed ÷ days from the start day (the 1st, or the campaign start) to month end.'}`;
+    return U.card({ title: `Goal per campaign · ${rg ? U.win(pw.from, pw.to) : mName}`, sub: `${U.win(first, to)} · accounts created against each campaign's ${rg ? 'goal for these dates' : 'monthly goal'}`,
       right: `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button>`,
       body: `<div class="goal-row">${cards}</div><p class="card-note">${U.esc(def)}</p>` });
   }
@@ -787,7 +811,7 @@
     // Order: the Month in one strip, the funnel, what to do, the period comparison, then the daily chart.
     const goals = campaignGoalsCard();
     return U.section('Overview', 'Accounts created against the overall goal for the month picked at the top: the LATAM goal (Targets, else the 500K plan) plus the goal of each campaign in Targets. Bogotá time.', statusCard(), links)
-      + (goals ? U.section('Goal per campaign', `Accounts created in ${U.esc(U.monthName(S.goalMonth))} by LATAM, Rocket and Lovable against each monthly goal (Targets)`, goals) : '')
+      + (goals ? U.section('Goal per campaign', 'Accounts created by LATAM, Rocket and Lovable against each goal in Targets: the Month at the top, or the selected dates when they are typed or Group by is Quarterly or Yearly', goals) : '')
       + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket and Lovable.', campaignsCard(from, to))
       + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))
       + U.section('What matters', 'The assistant reads the funnel, channels and countries for these dates.', A.assistant.render())
