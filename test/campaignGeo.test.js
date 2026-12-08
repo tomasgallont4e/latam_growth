@@ -1,0 +1,152 @@
+'use strict';
+// Where each campaign is serving (2026-12-08): campaign × country rows from Google Ads, Meta, GA4 and PostHog
+// (lib/geo.js, dim campaign_country) and the country table of each campaign's Acquisition tab (views/campaignGeo.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const geo = require('../lib/geo');
+
+function env(t, values) {
+  for (const [key, value] of Object.entries(values)) {
+    const before = process.env[key]; process.env[key] = value;
+    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+  }
+}
+const response = (data) => ({ ok: true, text: async () => JSON.stringify(data) });
+const rowsOf = (load, metric) => load.metrics.filter((r) => r.metric === metric);
+const byWhere = (rows) => Object.fromEntries(rows.map((r) => [r.dim_value, r.value]));
+
+test('every source reads a country to the same English name', () => {
+  assert.equal(geo.fromCode('BR'), 'Brazil');
+  assert.equal(geo.fromCode('us'), 'United States');
+  assert.equal(geo.fromCode(''), 'Unknown');
+  assert.equal(geo.fromCode('(not set)'), 'Unknown');
+  assert.equal(geo.fromCode('ZZ'), 'Unknown');
+  assert.equal(geo.fromName('Brazil'), 'Brazil');
+  assert.equal(geo.fromName('brazil'), 'Brazil');
+  assert.equal(geo.fromName('Turkey'), geo.fromCode('TR'));
+  assert.equal(geo.fromName('Czech Republic'), geo.fromCode('CZ'));
+  assert.equal(geo.fromName('(not set)'), 'Unknown');
+  assert.equal(geo.fromName(''), 'Unknown');
+  assert.equal(geo.fromName('MX'), 'Mexico');
+  assert.equal(geo.key('rocket', 'Brazil'), 'rocket|Brazil');
+});
+
+test('Meta: country insights also give campaign × country rows, apart from the country goal rows', async (t) => {
+  env(t, { META_TOKEN: 'test-token', META_AD_ACCOUNT_ID: 'act_123' });
+  delete process.env.META_ROCKET_AD_ACCOUNT_IDS;
+  const { connectors } = require('../lib/connectors');
+  t.mock.method(global, 'fetch', async (url) => {
+    const u = new URL(url);
+    if (u.searchParams.get('breakdowns') === 'country') {
+      assert.match(u.searchParams.get('fields'), /campaign_name/);
+      return response({ data: [
+        { campaign_name: 'launch_latam_202611', country: 'CO', date_start: '2026-12-01', spend: '60', impressions: '6000', inline_link_clicks: '50' },
+        { campaign_name: 'launch_latam_202611_b', country: 'CO', date_start: '2026-12-01', spend: '40', impressions: '4000', inline_link_clicks: '30' },
+        { campaign_name: 'from-rocket-meta', country: 'IN', date_start: '2026-12-01', spend: '5', impressions: '900', inline_link_clicks: '9' },
+        { campaign_name: 'from-anything-meta', country: '', date_start: '2026-12-01', spend: '1', impressions: '10', inline_link_clicks: '0' },
+      ] });
+    }
+    if (u.searchParams.get('fields') === 'currency') return response({ currency: 'USD' });
+    return response({ data: [] });
+  });
+  const load = await connectors.meta();
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_impressions_campaign_geo')), { 'latam|Colombia': 10000, 'rocket|India': 900, 'anything|Unknown': 10 });
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_spend_campaign_geo')), { 'latam|Colombia': 100, 'rocket|India': 5, 'anything|Unknown': 1 });
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_clicks_campaign_geo')), { 'latam|Colombia': 80, 'rocket|India': 9, 'anything|Unknown': 0 });
+  assert.ok(rowsOf(load, 'ad_spend_campaign_geo').every((r) => r.dim === 'campaign_country'));
+  // The country goal rows are unchanged: every campaign of the account, by country.
+  assert.equal(rowsOf(load, 'ad_impressions_geo').reduce((n, r) => n + r.value, 0), 10910);
+});
+
+test('Google Ads: user locations by campaign, location ids read to country names', async (t) => {
+  env(t, { GOOGLE_ADS_DEVELOPER_TOKEN: 'd', GOOGLE_ADS_CUSTOMER_ID: '931-161-4388', GOOGLE_ADS_CLIENT_ID: 'c', GOOGLE_ADS_CLIENT_SECRET: 's', GOOGLE_ADS_REFRESH_TOKEN: 'r' });
+  const { connectors } = require('../lib/connectors');
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
+    const q = JSON.parse(opts.body).query;
+    if (/customer\.currency_code/.test(q)) return response([{ results: [{ customer: { currencyCode: 'USD' } }] }]);
+    if (/FROM geo_target_constant WHERE geo_target_constant\.resource_name IN/.test(q) && /country_code/.test(q)) {
+      assert.match(q, /'geoTargetConstants\/2840'/);
+      return response([{ results: [{ geoTargetConstant: { id: '2840', countryCode: 'US' } }, { geoTargetConstant: { id: '2356', countryCode: 'IN' } }] }]);
+    }
+    if (/campaign\.name, user_location_view/.test(q)) {
+      return response([{ results: [
+        { segments: { date: '2026-12-04' }, campaign: { name: 'from-rocket-search-en' }, userLocationView: { countryCriterionId: '2840' }, metrics: { costMicros: '2000000', impressions: '300', clicks: '12' } },
+        { segments: { date: '2026-12-04' }, campaign: { name: 'from-rocket-search-es' }, userLocationView: { countryCriterionId: '2840' }, metrics: { costMicros: '1000000', impressions: '100', clicks: '3' } },
+        { segments: { date: '2026-12-04' }, campaign: { name: 'from-rocket-search-en' }, userLocationView: { countryCriterionId: '2356' }, metrics: { costMicros: '500000', impressions: '50', clicks: '1' } },
+        { segments: { date: '2026-12-04' }, campaign: { name: 'Gmail' }, userLocationView: { countryCriterionId: '9999' }, metrics: { costMicros: '0', impressions: '7', clicks: '0' } },
+      ] }]);
+    }
+    if (/user_location_view/.test(q)) return response([{ results: [] }]);
+    return response([{ results: [] }]);
+  });
+  const load = await connectors.google_ads();
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_impressions_campaign_geo')), { 'rocket|United States': 400, 'rocket|India': 50, 'latam|Unknown': 7 });
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_spend_campaign_geo')), { 'rocket|United States': 3, 'rocket|India': 0.5, 'latam|Unknown': 0 });
+  assert.deepEqual(byWhere(rowsOf(load, 'ad_clicks_campaign_geo')), { 'rocket|United States': 15, 'rocket|India': 1, 'latam|Unknown': 0 });
+});
+
+test('GA4: sessions by campaign and country, tests left out', async (t) => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  env(t, { GA4_PROPERTY_ID: '123', GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'test@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }) });
+  const { connectors } = require('../lib/connectors');
+  const row = (source, medium, campaign, country, sessions) => ({ dimensionValues: ['20261205', source, medium, campaign, country].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
+    const body = JSON.parse(opts.body);
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId') {
+      return response({ rowCount: 5, rows: body.offset ? [row('google', 'qa', 'from-rocket', 'US', 99), row('(direct)', '(none)', '(not set)', 'MX', 4)]
+        : [row('google', 'cpc', 'from-rocket-search-en', 'US', 30), row('g2', 'referral', 'from-rocket', 'US', 5), row('instagram', 'paid_social', 'launch_latam_202611', '(not set)', 7)] });
+    }
+    return response({ rows: [] });
+  });
+  const load = await connectors.ga4();
+  assert.deepEqual(byWhere(rowsOf(load, 'ga_campaign_geo_sessions')), { 'rocket|United States': 35, 'latam|Unknown': 7, 'latam|Mexico': 4 });
+});
+
+// The country table, drawn in the same harness as test/earlyBuilders.test.js.
+const FILES = ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'views/campaignGeo.js', 'app.js'];
+function dashboard() {
+  const elements = new Map();
+  const App = { views: {}, render() {}, store: () => undefined, resolve: (x) => x, api: () => new Promise(() => {}), targets: { ensure() {}, strip: () => '' } };
+  const context = vm.createContext({ window: { App }, location: { hash: '' }, document: {
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, { options: [{ value: 'day' }], addEventListener() {} });
+      return elements.get(id);
+    },
+  } });
+  for (const file of FILES) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
+  App.S.from = '2026-12-01'; App.S.to = '2026-12-08'; App.S.exInt = true;
+  App.S.data = { metrics: [], snapshots: [], events: [], sources: [] };
+  return App;
+}
+const m = (source, metric, dim_value, value, date = '2026-12-04') => ({ source, metric, date, dim: 'campaign_country', dim_value, value });
+
+test('Acquisition country table: one row per country for the campaign, sources not synced yet said so', () => {
+  const A = dashboard();
+  const rocket = A.channels.campaign('rocket');
+  assert.match(A.campaignGeo(rocket), /Waiting for the next sync/);
+  A.S.data.metrics = [
+    m('google_ads', 'ad_impressions_campaign_geo', 'rocket|United States', 400), m('google_ads', 'ad_clicks_campaign_geo', 'rocket|United States', 15), m('google_ads', 'ad_spend_campaign_geo', 'rocket|United States', 3),
+    m('meta', 'ad_impressions_campaign_geo', 'rocket|India', 900), m('meta', 'ad_spend_campaign_geo', 'rocket|India', 5),
+    m('meta', 'ad_impressions_campaign_geo', 'rocket|Unknown', 10000),
+    m('ga4', 'ga_campaign_geo_sessions', 'rocket|United States', 35), m('ga4', 'ga_campaign_geo_sessions', 'rocket|Brazil', 2),
+    m('meta', 'ad_impressions_campaign_geo', 'latam|Colombia', 10000),
+    m('google_ads', 'ad_impressions_campaign_geo', 'rocket|Canada', 99, '2026-11-20'),
+  ];
+  const html = A.campaignGeo(rocket);
+  const order = ['India', 'United States', 'Brazil', 'Unknown'].map((c) => html.indexOf(`<td class="">${c}</td>`));
+  assert.ok(order.every((i) => i > 0), 'every country of the campaign has a row');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'most impressions first, Unknown last');
+  assert.ok(!html.includes('Colombia'), 'another campaign stays out');
+  assert.ok(!html.includes('Canada'), 'dates outside the window stay out');
+  assert.match(html, /<b>Total<\/b><\/td><td class="td-num">11,300<\/td>/);
+  assert.match(html, /ads seen in 2 countries · 37 sessions · 0 accounts/);
+  assert.match(html, /PostHog has not sent countries yet/);
+  const empty = A.campaignGeo(A.channels.campaign('anything'));
+  assert.match(empty, /No Anything\.com countries in these dates/);
+});

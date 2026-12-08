@@ -526,6 +526,8 @@
       + A.ui.section('Details', `Day by day, every paid ${A.ui.esc(c.name)} campaign (Google Ads, Meta, LinkedIn Ads)`, `<div class="detail-group">${k.daily}</div>`),
     acquisition: (c, k) => soon(c)
       + A.ui.section(`Where ${c.name} visitors come from`, `${k.win} · every channel with ${c.key === 'latam' ? 'a LATAM campaign or no UTM' : `a ${A.ui.esc(c.prefix)} campaign`}, paid and organic, and the ads as configured`, k.channels)
+      // Where the campaign is serving, by country (views/campaignGeo.js, 2026-12-08).
+      + (A.campaignGeo ? A.ui.section(`Where ${c.name} is serving`, `${k.win} · by country: where its ads were seen (Google Ads, Meta), where its visits came from (GA4) and where its accounts signed up (PostHog)`, A.campaignGeo(c)) : '')
       + wrap(k.campaigns) + wrap(k.ads) + wrap(k.linkedin),
     conversion: (c, k) => soon(c)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, for the ${A.ui.esc(c.name)} landing`, k.funnel)

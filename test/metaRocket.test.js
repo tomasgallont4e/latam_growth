@@ -64,7 +64,8 @@ test('another Meta ad account adds only its Rocket campaigns, in US dollars, nex
   assert.equal(rowsOf(load, 'ad_spend', 'Canada brand').length, 0, 'a campaign of another program never reaches the dashboard');
   assert.equal(total(rowsOf(load, 'ad_spend', 'Boost LATAM')), 20, 'the main account is unchanged');
   assert.equal(total(rowsOf(load, 'ad_spend_geo')), 20, 'the other account adds nothing to the LATAM country split');
-  assert.equal(calls.filter((u) => accountOf(u) === '123' && /fields=campaign_name%2Cspend|fields=campaign_name,spend/.test(u)).length, 1, 'the main account listed again is not read twice');
+  // Since 2026-12-08 the main account's country insights also ask for campaign_name (campaign × country rows), so that call is not counted here.
+  assert.equal(calls.filter((u) => accountOf(u) === '123' && !/breakdowns=country/.test(u) && /fields=campaign_name%2Cspend|fields=campaign_name,spend/.test(u)).length, 1, 'the main account listed again is not read twice');
   const snap = load.snapshots.find((s) => s.key === 'rocket_ad_accounts');
   assert.deepEqual(snap.rows, [{ account: 'act_999', available: true, campaigns: ['from-rocket-meta'], currency: 'USD' }]);
   // Read for the dashboard, the Rocket rows are their own source, never LATAM Meta.
