@@ -1662,7 +1662,10 @@ test('HubSpot plan and credits search retries once after the per-second limit', 
   let planCalls = 0;
   t.mock.method(global, 'fetch', async (url, opts = {}) => {
     if (!String(url).includes('/crm/v3/objects/contacts/search')) return response({});
-    if (!JSON.parse(opts.body).properties.includes('t4e_plan_name')) return response({ results: [] });
+    const body = JSON.parse(opts.body);
+    // The Early Builders members search (lib/earlyBuilders.js, 2026-12-08) also asks for t4e_plan_name: not this one.
+    if (JSON.stringify(body.filterGroups || []).includes('t4e_dn_origin')) return response({ results: [] });
+    if (!body.properties.includes('t4e_plan_name')) return response({ results: [] });
     planCalls += 1;
     if (planCalls === 1) return { ok: false, status: 429, text: async () => '{"message":"You have reached your secondly limit."}' };
     return response({ results: [{ id: '1', properties: { email: 'ana@cliente.co', t4e_plan_name: 'Builder', t4e_credits_used: '3' } }] });

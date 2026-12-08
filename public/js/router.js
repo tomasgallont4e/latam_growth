@@ -5,7 +5,9 @@
    Tabs: LATAM keeps its bare names (#executive, #acquisition…), so old links and saved tabs still open LATAM; the other
    campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
    and Landing of every campaign, LATAM included, are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
-   campaign (A.S.campaign). The Sign-up form tab left the dashboard on 2026-12-08; #form opens Overview. */
+   campaign (A.S.campaign). The Sign-up form tab left the dashboard on 2026-12-08; #form opens Overview.
+   Programs (2026-12-08): Early Builders is a fixed group in index.html (data-program="eb") whose tabs are #eb-overview,
+   #eb-enrollment, #eb-emails and #eb-builders (views/earlyBuilders.js). Its group opens when one of its tabs is open. */
 (function (A) {
   const SECTIONS = [
     { key: 'executive', label: 'Executive', icon: 'briefcase' },
@@ -20,7 +22,7 @@
   A.SECTIONS = SECTIONS;
   const LATAM_TABS = new Set(SECTIONS.map((s) => s.key));
   const SHARED = new Set(['product', 'pages', 'targets']); // LATAM views that read A.S.campaign
-  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', latam: 'executive', form: 'overview' };
+  const ALIAS = { channels: 'social', rocket: 'rocket/executive', lovable: 'lovable/executive', latam: 'executive', form: 'overview', eb: 'eb-overview', 'early-builders': 'eb-overview' };
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const closeNav = () => { sidebar.classList.remove('open'); scrim.classList.remove('show'); };
@@ -90,7 +92,11 @@
     document.body.dataset.page = r.base;
     document.body.dataset.campaign = r.campaign || '';
     document.querySelectorAll('#sidebar [data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === S.tab));
-    document.querySelectorAll('#sidebar .nav-group').forEach((g) => { if (g.dataset.campaign === r.campaign) g.open = true; g.classList.toggle('has-active', g.dataset.campaign === r.campaign); });
+    document.querySelectorAll('#sidebar .nav-group').forEach((g) => {
+      const on = g.dataset.program ? S.tab.startsWith(`${g.dataset.program}-`) : g.dataset.campaign === r.campaign;
+      if (on) g.open = true;
+      g.classList.toggle('has-active', on);
+    });
     document.getElementById('page-title').textContent = r.title;
     document.title = `${r.title} · Growth`;
     if (A.syncFilters) A.syncFilters();
