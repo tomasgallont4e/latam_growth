@@ -68,8 +68,10 @@
       return U.card({ title: 'Countries', sub: U.win(from, to), body: U.empty(`No ${U.esc(c.name)} countries in these dates`, `No impressions, sessions or accounts of ${who} in these dates.${startNote}`, 'earth-americas') + note });
     }
     const total = sumRow('Total', list, true);
-    const top = list.slice(0, TOP), rest = list.slice(TOP);
-    const rows = [...top, ...(rest.length ? [sumRow(`Other ${rest.length} countries`, rest)] : []), total];
+    // Unknown keeps its own row after the countries, so "Other countries" holds only known countries.
+    const known = list.filter((r) => r.country !== 'Unknown'), unknown = list.filter((r) => r.country === 'Unknown');
+    const top = known.slice(0, TOP), rest = known.slice(TOP);
+    const rows = [...top, ...(rest.length ? [sumRow(`Other ${rest.length} countries`, rest)] : []), ...unknown.map((r) => ({ ...r, country: 'Unknown (no location)' })), total];
     const share = (v, t) => (t ? `<small> · ${U.pct(v / t, 0)}</small>` : '');
     const table = U.table([
       { t: 'Country', f: (r) => (r.total ? `<b>${U.esc(r.country)}</b>` : U.esc(r.country)) },

@@ -139,7 +139,7 @@ test('Acquisition country table: one row per country for the campaign, sources n
     m('google_ads', 'ad_impressions_campaign_geo', 'rocket|Canada', 99, '2026-11-20'),
   ];
   const html = A.campaignGeo(rocket);
-  const order = ['India', 'United States', 'Brazil', 'Unknown'].map((c) => html.indexOf(`<td class="">${c}</td>`));
+  const order = ['India', 'United States', 'Brazil', 'Unknown (no location)'].map((c) => html.indexOf(`<td class="">${c}</td>`));
   assert.ok(order.every((i) => i > 0), 'every country of the campaign has a row');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'most impressions first, Unknown last');
   assert.ok(!html.includes('Colombia'), 'another campaign stays out');
@@ -147,6 +147,11 @@ test('Acquisition country table: one row per country for the campaign, sources n
   assert.match(html, /<b>Total<\/b><\/td><td class="td-num">11,300<\/td>/);
   assert.match(html, /ads seen in 2 countries · 37 sessions · 0 accounts/);
   assert.match(html, /PostHog has not sent countries yet/);
+  // Unknown keeps its own row even when more than 15 countries fold into "Other countries".
+  A.S.data.metrics.push(...Array.from({ length: 16 }, (_, i) => m('ga4', 'ga_campaign_geo_sessions', `rocket|${['Chile', 'Peru', 'Spain', 'France', 'Italy', 'Japan', 'Kenya', 'Ghana', 'Nepal', 'Iraq', 'Oman', 'Qatar', 'Cuba', 'Fiji', 'Mali', 'Chad'][i]}`, 1)));
+  const many = A.campaignGeo(rocket);
+  assert.match(many, /Other \d+ countries/);
+  assert.match(many, /<td class="">Unknown \(no location\)<\/td><td class="td-num">10,000<small>/);
   const empty = A.campaignGeo(A.channels.campaign('anything'));
   assert.match(empty, /No Anything\.com countries in these dates/);
 });
