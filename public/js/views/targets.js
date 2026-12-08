@@ -44,13 +44,14 @@
     T.ensure(month, true, 'LATAM'); // the month-goal strips on every screen read the LATAM level
   };
 
-  // Read-only: the LATAM Sign-ups goal saved for a month (total_signups, else platform_signups), used by
-  // the 500K goal card (D.goalAccounts). The first call fetches that month's LATAM targets in the
-  // background (re-render on arrival); returns null until loaded or when none is saved.
-  T.signupGoal = (month) => {
+  // Read-only: the accounts goal saved for a month and level (total_signups, else platform_signups). LATAM's is
+  // the 500K goal card's (D.goalAccounts); a campaign's (level = 'Rocket', 'Lovable') is Overview's Goal per
+  // campaign. The first call fetches that month's targets of the level in the background (re-render on arrival);
+  // returns null until loaded or when none is saved.
+  T.accountGoal = (month, level = 'LATAM') => {
     if (!month) return null;
-    const key = ck(month, 'LATAM');
-    if (!T.byMonth[key]) { if (!T.loading[key]) T.ensure(month, false, 'LATAM'); return null; }
+    const key = ck(month, level);
+    if (!T.byMonth[key]) { if (!T.loading[key]) T.ensure(month, false, level); return null; }
     for (const k of ['total_signups', 'platform_signups']) {
       const row = T.byMonth[key].find((t) => t.metric_key === k);
       const v = row ? Number(row.target_value) : NaN;
@@ -58,6 +59,7 @@
     }
     return null;
   };
+  T.signupGoal = (month) => T.accountGoal(month, 'LATAM');
 
   // Goal for one metric in one month and level: month-to-date actual, % of target, pace to month end and status.
   T.goal = (key, month, country = 'LATAM') => {
@@ -229,7 +231,7 @@
     const markets = Object.keys((PV.plan || {}).countries || {});
     const options = ['LATAM', ...markets].map((name) => `<option value="${U.esc(name)}"${name === country ? ' selected' : ''}>${name === 'LATAM' ? 'LATAM (all markets)' : U.esc(name)}</option>`).join('');
     const level = country === 'LATAM' ? 'LATAM' : U.esc(country);
-    const head = `<section class="card"><div class="card-header"><div><div class="card-title">Monthly targets${camp ? ` · ${U.esc(camp.name)}` : ''}</div><div class="card-sub">${camp ? `Set for the ${U.esc(camp.name)} campaign. Upload a CSV (month, country = ${U.esc(camp.name)}, metric_key, target_value) or edit a value in the table. Actuals read only this campaign (${U.esc(camp.prefix)}…, ${U.esc(camp.landingLabel)}).` : `Set for ${level} or for any single market. Upload a CSV (month, country, metric_key, target_value) or edit a value in the table.`} Rates accept 45% or 0.45.</div></div></div>
+    const head = `<section class="card"><div class="card-header"><div><div class="card-title">Monthly targets · ${camp ? U.esc(camp.name) : level}</div><div class="card-sub">${camp ? `Set for the ${U.esc(camp.name)} campaign. Upload a CSV (month, country = ${U.esc(camp.name)}, metric_key, target_value) or edit a value in the table. Actuals read only this campaign (${U.esc(camp.prefix)}…, ${U.esc(camp.landingLabel)}).` : `Set for ${level} or for any single market. Upload a CSV (month, country, metric_key, target_value) or edit a value in the table.`} Rates accept 45% or 0.45.</div></div></div>
       <div class="form-row">
         <span class="text-muted">${U.esc(U.monthName(month))} · change it with Month at the top</span>
         ${camp ? '' : `<label class="field" for="t-country"><span>Country</span><select id="t-country" style="width:220px">${options}</select></label>`}
@@ -260,7 +262,8 @@
         { t: '', num: 1, f: (r) => (TV.editing === r.key ? '' : `<div class="row-actions"><button type="button" class="ghost-icon-btn" data-t-edit="${U.esc(r.key)}" aria-label="${r.t ? 'Edit' : 'Set'} ${U.esc(r.m.label)} target" title="${r.t ? 'Edit' : 'Set'}">${U.icon(r.t ? 'pen' : 'plus')}</button>${r.t ? `<button type="button" class="ghost-icon-btn danger" data-t-del="${r.t.id}" aria-label="Delete ${U.esc(r.m.label)} target" title="Delete">${U.icon('trash-can', 'fa-regular')}</button>` : ''}</div>`) },
       ], tableRows),
     });
-    return `${camp ? '' : planForm()}${head}${TV.preview ? `<section class="section">${previewBox()}</section>` : ''}${goals}<section class="section">${table}</section>`;
+    // Every campaign's Targets has the same layout (2026-12-08); LATAM keeps its 500K scale plan under the table.
+    return `${head}${TV.preview ? `<section class="section">${previewBox()}</section>` : ''}${goals}<section class="section">${table}</section>${camp ? '' : planForm()}`;
   }
   async function afterChange(msg) { U.toast(msg); TV.editing = null; T.refresh(TV.month); }
   function mount(el) {

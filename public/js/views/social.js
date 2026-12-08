@@ -138,6 +138,8 @@
   for (const c of A.channels.CAMPAIGNS.filter((x) => x.key !== 'latam')) {
     POST_SCOPES[c.key] = { cls: `${c.key}-posts`, title: `${c.name} posts`, name: c.name, campaign: c, keys: { by: `t4e-growth-${c.key}-top-by`, show: `t4e-growth-${c.key}-top-show` }, keep: (r) => postCampaign(r) === c.key, what: `${c.name} LinkedIn posts` };
   }
+  // LATAM's Social and Paid tab is the campaign layout too (2026-12-08): its posts card is the posts of no other campaign.
+  POST_SCOPES.latam = { cls: 'latam-posts', title: 'LATAM posts', name: 'LATAM', latam: true, keys: { by: 't4e-growth-latam-top-by', show: 't4e-growth-latam-top-show' }, keep: (r) => postCampaign(r) === 'latam', what: 'LATAM LinkedIn posts' };
   const MEDIA = { image: 'image', images: 'images', video: 'video', document: 'document', article: 'link card', poll: 'poll', repost: 'repost', text: 'text only' };
   function topContent(scope = 'social') {
     const U = A.ui, D = A.D, S = A.S, P = POST_SCOPES[scope] || POST_SCOPES.social, rocket = P !== POST_SCOPES.social;
@@ -206,7 +208,9 @@
     const unreadNote = unread ? ` ${unread} ${unread === 1 ? 'post has a link' : 'posts have links'} the sync could not read, so ${unread === 1 ? 'it stays' : 'they stay'} in Social and Paid.` : '';
     const previewNote = 'Preview shows the post as LinkedIn shows it; piece is its utm_content.';
     const notes = rocket ? [
-      `${cname} posts: LinkedIn page posts whose link carries a campaign starting with ${cc ? cc.prefix : 'from-rocket'} or opens the ${cc ? cc.landingLabel : '/rocket'} landing. LATAM Social and Paid keeps the posts of no campaign.${unreadNote}`,
+      P.latam
+        ? `LATAM posts: LinkedIn page posts whose link carries no Rocket or Lovable campaign and does not open their landings. Rocket and Lovable posts are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote}`
+        : `${cname} posts: LinkedIn page posts whose link carries a campaign starting with ${cc ? cc.prefix : 'from-rocket'} or opens the ${cc ? cc.landingLabel : '/rocket'} landing. LATAM Social and Paid keeps the posts of no campaign.${unreadNote}`,
       engagementNote,
       `${previewNote} GA4 sessions and accounts per piece are in Results by piece above.`,
     ] : [

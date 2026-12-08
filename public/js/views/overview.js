@@ -702,6 +702,51 @@
   // Every campaign side by side (2026-12-08, Growth Dashboard), in the funnel window: what it spent and what it brought.
   // LATAM = this funnel read for LATAM alone, with LATAM's own ad rows (D.paidTotals); Rocket and Lovable = their tabs'
   // numbers (A.campaignTotals, views/campaign.js). Ad spend and impressions are paid only, in US dollars.
+  // Goal per campaign (asked 2026-12-08): accounts created in the Month by each campaign against its monthly goal.
+  // LATAM's goal is the strip's (Targets, else the 500K plan); Rocket and Lovable read the accounts goal saved in Targets
+  // with the campaign as the level (A.targets.accountGoal). Accounts = step 5 of each campaign's funnel
+  // (A.campaignFunnel): External people whose first-touch campaign is the campaign's; LATAM = no Rocket or Lovable
+  // campaign, no UTM included. A campaign that starts inside the Month counts, and paces, from its start day.
+  function campaignGoalsCard() {
+    const U = A.ui, D = A.D, S = A.S, T = A.targets;
+    if (!A.campaignFunnel) return ''; // views/campaign.js not loaded
+    const month = S.goalMonth, mName = U.monthName(month);
+    const first = `${month}-01`, last = U.endOfMonth(month), today = U.today();
+    const g = D.goalAccounts(month);
+    const to = g.to || [last, today].sort()[0];
+    const cards = A.channels.CAMPAIGNS.map((c) => {
+      const go = c.key === 'latam' ? 'executive' : `${c.key}/executive`;
+      const saved = c.key === 'latam' ? null : T && T.accountGoal ? T.accountGoal(month, c.name) : null;
+      const goal = c.key === 'latam' ? g.goal : saved ? saved.value : null;
+      const goalText = c.key === 'latam' ? `${A.goalSourceText(g) || 'No goal saved'} · the strip above counts every campaign, this card LATAM only` : saved ? `Goal from Targets · level ${c.name}` : 'No goal saved in Targets';
+      const from = c.start > first ? c.start : first;
+      const upcoming = from > today || from > last;
+      const steps = !upcoming && from <= to ? A.campaignFunnel(c.key, from, to) : null;
+      const actual = steps && steps[4] ? steps[4].n : null;
+      const elapsed = !upcoming && from <= to ? U.diffDays(from, to) + 1 : 0, span = U.diffDays(from, last) + 1;
+      const ongoing = to < last;
+      const ratio = goal && actual != null ? actual / goal : null;
+      const projected = actual != null && elapsed ? (ongoing ? (actual / elapsed) * span : actual) : null;
+      const pr = goal && projected != null ? projected / goal : null;
+      const status = pr == null ? 'none' : pr >= 1 ? 'green' : pr >= 0.9 ? 'yellow' : 'red';
+      const required = goal && elapsed ? (goal * elapsed) / span : null;
+      let meta;
+      if (upcoming) meta = `<span>Starts on ${U.esc(U.dshort(c.start))}</span>`;
+      else if (actual == null) meta = '<span>Waiting for the next PostHog sync; not zero</span>';
+      else if (!goal) meta = `<span>${U.esc(U.win(from, to))}</span><span>Set a goal in Targets</span>`;
+      else if (ongoing) meta = `<span>${actual >= required ? 'Ahead' : 'Behind'} by <b>${U.fmt(Math.round(Math.abs(actual - required)))}</b> · pace to month end <b>${U.fmt(Math.round(projected))}</b></span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
+      else meta = `<span>Month closed</span><span><b>${U.pct(ratio, 1)}</b> of goal</span>`;
+      const width = ratio != null ? Math.min(100, Math.max(0, ratio * 100)) : 0;
+      return `<div class="goal-card st-${status}"><div class="goal-top"><span><a href="#${U.esc(go)}" data-go="${U.esc(go)}">${U.esc(c.name)}</a></span>${T && T.statusPill ? T.statusPill({ key: 'total_signups', status, upcoming }) : ''}</div>`
+        + `<div class="goal-nums"><span class="goal-actual">${actual == null ? '–' : U.fmt(actual)}</span><span class="goal-target">${goal ? `of ${U.fmt(goal)} accounts` : 'accounts · no goal'}</span></div>`
+        + `<div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(width)}" aria-label="${U.esc(`${c.name} accounts goal progress`)}"><i style="width:${width.toFixed(1)}%"></i></div>`
+        + `<div class="goal-meta">${meta}</div><small class="text-muted">${U.esc(goalText)}</small></div>`;
+    }).join('');
+    const def = 'Accounts = External people whose first-touch campaign is the campaign\'s (PostHog first account_created or $identify), internal excluded. LATAM = no Rocket or Lovable campaign, no UTM included. Pace = goal × days elapsed ÷ days from the start day (the 1st, or the campaign start) to month end.';
+    return U.card({ title: `Goal per campaign · ${mName}`, sub: `${U.win(first, to)} · accounts created against each campaign's monthly goal`,
+      right: `<button class="btn btn-secondary btn-sm" type="button" data-go="targets">${U.icon('bullseye')} View targets</button>`,
+      body: `<div class="goal-row">${cards}</div><p class="card-note">${U.esc(def)}</p>` });
+  }
   function campaignsCard(from, to) {
     const U = A.ui, D = A.D, P = A.paid;
     const latam = funnelSteps(from, to, 'all', 'latam'), lp = D.paidTotals(from, to);
@@ -733,7 +778,9 @@
     const from = win.from, to = win.to;
     const links = `<nav class="ov-links" aria-label="Open a detailed view">${[['acquisition', 'Acquisition', 'bullhorn'], ['conversion', 'Conversion', 'filter'], ['product', 'Product usage', 'cubes'], ['executive', 'Executive', 'chart-line']].map(([go, label, icon]) => `<button class="btn btn-ghost btn-sm" type="button" data-go="${go}">${U.icon(icon)} ${U.esc(label)}</button>`).join('')}</nav>`;
     // Order: the Month in one strip, the funnel, what to do, the period comparison, then the daily chart.
+    const goals = campaignGoalsCard();
     return U.section('Overview', 'Accounts created against the goal for the month picked at the top. The goal comes from Targets, or from the 500K plan when Targets has none. Bogotá time.', statusCard(), links)
+      + (goals ? U.section('Goal per campaign', `Accounts created in ${U.esc(U.monthName(S.goalMonth))} by LATAM, Rocket and Lovable against each monthly goal (Targets)`, goals) : '')
       + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket and Lovable.', campaignsCard(from, to))
       + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))
       + U.section('What matters', 'The assistant reads the funnel, channels and countries for these dates.', A.assistant.render())

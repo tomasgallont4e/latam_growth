@@ -4,7 +4,7 @@
    public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable) with the same tabs each, then Operate and Data.
    Tabs: LATAM keeps its bare names (#executive, #acquisition…), so old links and saved tabs still open LATAM; the other
    campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
-   and Landing of a campaign are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
+   and Landing of every campaign, LATAM included, are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the
    campaign (A.S.campaign). The Sign-up form tab left the dashboard on 2026-12-08; #form opens Overview. */
 (function (A) {
   const SECTIONS = [
@@ -37,8 +37,8 @@
     }
     const latam = campaigns().find((x) => x.key === 'latam');
     const view = A.views[tab];
-    // LATAM's Executive is the campaign Executive with LATAM's data (asked 2026-12-08: the same as Rocket's).
-    if (LATAM_TABS.has(tab)) return { tab, base: tab === 'executive' ? 'campaign-executive' : tab, campaign: 'latam', section: tab, title: `${latam ? latam.name : 'LATAM'} · ${view ? view.title : tab}` };
+    // LATAM's tabs are the campaign tabs with LATAM's data (asked 2026-12-08: every tab the same as Rocket's).
+    if (LATAM_TABS.has(tab)) return { tab, base: SHARED.has(tab) ? tab : `campaign-${tab}`, campaign: 'latam', section: tab, title: `${latam ? latam.name : 'LATAM'} · ${view ? view.title : tab}` };
     return { tab, base: tab, campaign: null, section: null, title: view ? view.title : tab };
   };
   A.resolve = (name) => {
