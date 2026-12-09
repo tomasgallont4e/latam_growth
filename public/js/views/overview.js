@@ -13,9 +13,10 @@
     { label: 'Meta', match: (r) => A.channels.isMetaPaid(r) },
     { label: 'Google Ads', match: (r) => lower(r.source) === 'google' && lower(r.medium) === 'cpc' },
     { label: 'LinkedIn', match: (r) => lower(r.source) === 'linkedin' },
-    // Reddit ads (2026-12-08, from-rocket-reddit): reddit / paid_social. No Reddit Ads connector yet, so step 1 holds no
-    // Reddit impressions and its visits are kept apart from the step % (impressions: false).
-    { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impressions: false },
+    // Reddit ads (2026-12-08, from-rocket-reddit): reddit / paid_social. Until the Reddit Ads connector has loaded
+    // impressions (reddit_ads or a campaign's reddit_ads_rocket…), step 1 holds none for Reddit, so its visits are kept
+    // apart from the step % (impBase). Once it has, they count like any network (or as past ads in channelRows).
+    { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'reddit_ads' },
   ];
   // Origin of the other landing sessions (organic and other sources), first match wins.
   const ORIGINS = [
@@ -304,10 +305,11 @@
     const reported = (src, metric, f) => D.M().some((r) => r.source === src && r.metric === metric && r.date >= from && r.date <= to && (!f || f(r)));
     const pendingNote = () => 'Pending · daily sync limit reached';
     // LinkedIn Ads (sponsored and boosted posts), source linkedin_ads: the Advertising API sync or the CSV import.
-    const impNets = ['meta', 'google_ads', 'linkedin_ads', ...(all ? campSources : [])].filter((k) => D.has(k, impMetric));
+    const impNets = ['meta', 'google_ads', 'linkedin_ads', 'reddit_ads', ...(all ? campSources : [])].filter((k) => D.has(k, impMetric));
     const liOn = all && D.has('linkedin', 'post_impressions');
     const liImp = liOn ? D.sum('linkedin', 'post_impressions', null, from, to) : null;
-    const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}LinkedIn page` : 'Meta Ads · Google Ads';
+    const redditImp = impNets.some((k) => /^reddit_ads/.test(k));
+    const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}${redditImp ? 'Reddit Ads · ' : ''}LinkedIn page` : `Meta Ads · Google Ads${redditImp ? ' · Reddit Ads' : ''}`;
     const impReported = impNets.some((k) => reported(k, impMetric, all ? null : inCountry)) || (liOn && reported('linkedin', 'post_impressions'));
     if ((impNets.length || liOn) && impReported) steps.push({ name: 'Impressions', src: impSrc, n: add([...impNets.map((k) => D.sum(k, impMetric, all ? null : inCountry, from, to)), liImp]) });
     else if (impNets.length || liOn) steps.push({ name: 'Impressions', src: impSrc, n: null, note: pendingNote([...impNets.map((k) => [k, impMetric]), ...(liOn ? [['linkedin', 'post_impressions']] : [])]) });
@@ -329,8 +331,9 @@
     // posts, so step 1 does not hold them: the step % uses only the visits of these dates (pctN), and the share
     // from past ads is shown beside it.
     const orphans = utm ? channelRows(from, to, scope).filter((c) => c.noImpressions) : [];
-    // Networks with no impression source at all (Reddit) are kept apart the same way.
-    const uncounted = byChannel ? byChannel.filter((c, i) => CAMPAIGNS[i].impressions === false && c.n > 0) : [];
+    // Networks with no impression source loaded at all (Reddit before its connector) are kept apart the same way.
+    const impLoaded = (base) => [base, ...campSources.filter((k) => k.startsWith(`${base}_`))].some((k) => D.has(k, 'ad_impressions'));
+    const uncounted = byChannel ? byChannel.filter((c, i) => CAMPAIGNS[i].impBase && !impLoaded(CAMPAIGNS[i].impBase) && c.n > 0) : [];
     const pastVisits = add(orphans.map((c) => c.sessions)) + add(uncounted.map((c) => c.n));
     const pastLabel = uncounted.length ? (orphans.length ? 'from earlier ads or networks with no impression count' : 'with no impression count') : undefined;
     const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: [...orphans.map((c) => c.name), ...uncounted.map((c) => c.label)], unit: 'visits', base: 'impressions',
@@ -520,10 +523,12 @@
       { name: 'Meta Ads', imp: ['meta', 'ad_impressions'], clk: ['meta', 'ad_outbound_clicks'], kind: 'outbound clicks', fromUtm: (r) => A.channels.isMetaPaid(r) },
       { name: 'Google Ads', imp: ['google_ads', 'ad_impressions'], clk: ['google_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => low(r.source) === 'google' && low(r.medium) === 'cpc' },
       { name: 'LinkedIn Ads', imp: ['linkedin_ads', 'ad_impressions'], clk: ['linkedin_ads', liClicks], kind: 'landing page clicks', fromUtm: (r) => low(r.source) === 'linkedin' && /^(paid|cpc|ppc)/.test(low(r.medium)) },
+      { name: 'Reddit Ads', imp: ['reddit_ads', 'ad_impressions'], clk: ['reddit_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => /reddit/.test(low(r.source)) && A.paid.paidMedium(r.medium) },
       { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true, fromUtm: (r) => low(r.source) === 'linkedin' && (!D.has('linkedin_ads', 'ad_impressions') || !/^(paid|cpc|ppc)/.test(low(r.medium))) },
-    ].filter((c) => D.has(c.imp[0], c.imp[1])).map(({ fromUtm, ...c }) => {
+    // A platform shows when it or one of its campaigns has the metric (Reddit Ads runs only Rocket so far).
+    ].filter((c) => withCampaigns(c.imp[0]).some((k) => D.has(k, c.imp[1]))).map(({ fromUtm, ...c }) => {
       const imp = sumOf(c.imp[0], c.imp[1]);
-      const clicks = D.has(c.clk[0], c.clk[1]) ? sumOf(c.clk[0], c.clk[1]) : null;
+      const clicks = withCampaigns(c.clk[0]).some((k) => D.has(k, c.clk[1])) ? sumOf(c.clk[0], c.clk[1]) : null;
       const mine = utm ? utm.filter(fromUtm) : null;
       const sessions = mine ? mine.reduce((t, r) => t + (Number(r.sessions) || 0), 0) : null;
       const byPiece = {};
