@@ -182,7 +182,7 @@
     } else projects = [...byDay((k) => k === key)].map(([date, n]) => ({ date, internal: false, projects: n }));
     const note = key === 'latam'
       ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable and Anything.com accounts are in their own Product usage.'
-      : `${c.name} accounts: first-touch campaign starting ${c.prefix}. Projects are the PostHog projects of people with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
+      : `${c.name} accounts: first-touch campaign starting ${c.utmLabel || c.prefix}. Projects are the PostHog projects of people with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
     return { split: true, name: c.name, accounts, projects, note };
   }
   function render() {

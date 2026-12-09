@@ -53,7 +53,7 @@
     const onLanding = (p) => p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) !== 'latam';
     const all = pageRows(S.from, S.to).filter((p) => (latam ? !onLanding(p) : p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) === key));
     const land = latam ? all.filter((p) => p.site === 'go.think4ever.com') : all;
-    const where = latam ? 'go.think4ever.com without /rocket, /lovable and /anything' : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
+    const where = latam ? 'go.think4ever.com without /rocket, /lovable, /ready and /anything' : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
     const views = land.reduce((n, p) => n + p.views, 0), secs = land.reduce((n, p) => n + p.seconds, 0);
     const link = (p) => (/:id|\(other pages\)/.test(p.path) ? `<code>${U.esc(p.path)}</code>` : `<a href="https://${U.esc(p.page.replace(/ .*$/, ''))}" target="_blank" rel="noopener">${U.esc(p.path)}</a>`);
     const cols = [
