@@ -23,6 +23,8 @@
     google_ads: { parent: 'google_ads', short: 'Google', network: 'Google Ads', clicks: 'ad_clicks', channel: 'google' },
     meta: { parent: 'meta', short: 'Meta', network: 'Meta', clicks: 'ad_link_clicks', channel: 'meta' },
     linkedin_ads: { parent: 'linkedin_ads', short: 'LinkedIn Ads', network: 'LinkedIn', clicks: 'ad_clicks', channel: 'linkedin_ads' },
+    // Reddit Ads (Ads API v3, 2026-12-08): Reddit clicks, which on a Traffic campaign are clicks to the landing.
+    reddit_ads: { parent: 'reddit_ads', short: 'Reddit Ads', network: 'Reddit', clicks: 'ad_clicks', channel: 'reddit_ads' },
   };
   // LATAM has no sources of its own: its rows are the platforms' own (google_ads, meta, linkedin_ads) once
   // lib/latamScope.js has moved the other campaigns out. key = the name D.sum and D.paidStats read (LinkedIn is
@@ -41,7 +43,7 @@
     { key: 'google', name: 'Google Search ads', type: 'Paid', paid: true },
     { key: 'meta', name: 'Meta ads · Instagram and Facebook', type: 'Paid', paid: true },
     { key: 'linkedin_ads', name: 'LinkedIn ads', type: 'Paid', paid: true },
-    { key: 'reddit_ads', name: 'Reddit ads', type: 'Paid · spend not connected' },
+    { key: 'reddit_ads', name: 'Reddit ads', type: 'Paid', paid: true },
     { key: 'linkedin', name: 'LinkedIn posts', type: 'Organic' },
     { key: 'meta_organic', name: 'Instagram and Facebook posts', type: 'Organic' },
     { key: 'x', name: 'X posts', type: 'Organic' },
@@ -57,6 +59,7 @@
     if (plat === 'google_ads') return 'google';
     if (plat === 'meta') return 'meta';
     if (plat === 'linkedin') return 'linkedin_ads';
+    if (plat === 'reddit') return 'reddit_ads';
     if (!s || /^\(?(not set|none|direct)\)?$/.test(s)) return 'campaign_only';
     if (/reddit/.test(s)) return A.paid.paidMedium(r.medium) ? 'reddit_ads' : 'reddit';
     if (/linkedin/.test(s)) return 'linkedin';
@@ -136,7 +139,7 @@
     const posts = campaignPosts(c, from, to);
     if (posts && posts.posts) imp.push({ label: 'LinkedIn page posts (organic)', network: 'LinkedIn', n: posts.impressions, organic: true });
     const impKnown = imp.filter((x) => x.n != null);
-    const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads'} · paid campaigns starting ${c.prefix} and ${c.name} LinkedIn page posts`;
+    const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads · Reddit Ads'} · paid campaigns starting ${c.prefix} and ${c.name} LinkedIn page posts`;
     if (impKnown.length) steps.push({ name: 'Impressions', src: impSrc, n: add(impKnown.map((x) => x.n)), parts: imp });
     else {
       const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions') || D.has(p.parent, 'ad_impressions')) ? 'Pending · daily sync limit reached' : 'No ad platform has reported';
@@ -159,7 +162,7 @@
     const pastVisits = add(orphans.map((x) => x.n));
     const past = visits > 0 && pastVisits > 0 ? { visits: pastVisits, current: visits - pastVisits, share: pastVisits / visits, channels: orphans.map((x) => x.label), unit: 'visits', base: 'impressions',
       label: 'with no impression count', nowLabel: 'from channels in step 1', nowName: `Channels with impressions in step 1${nowNets.length ? ` · ${nowNets.join(', ')}` : ''}`, pastName: `No impression count · ${orphans.map((x) => x.label).join(', ')}` } : null;
-    steps.push({ name: 'Clicks to the landing', src: `GA4 · sessions that entered on ${c.landingLabel} with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit`, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing report not synced yet; not zero' });
+    steps.push({ name: 'Clicks to the landing', src: `GA4 · sessions that entered on ${c.landingLabel} with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit Ads`, n: visits, byChannel, past, pctN: past ? past.current : undefined, note: 'GA4 landing report not synced yet; not zero' });
     // 3. Landing sessions: every session that entered on the campaign landing, whatever its origin, tests out.
     const onSite = K.onSiteFlags(visits, utmTotal, utm), lSrc = `GA4 · go.think4ever.com ${c.landingLabel}`;
     steps.push(utm ? { name: 'Landing sessions', src: lSrc, n: utmTotal, ...onSite } : { name: 'Landing sessions', src: lSrc, n: null, note: 'GA4 landing report not synced yet; not zero', ...onSite });
@@ -330,7 +333,7 @@
         compare: !attrOk ? accPending
           : n ? `${U.money(sp)} ÷ ${U.fmt(n)} ${n === 1 ? 'account' : 'accounts'} from ${pAds} · ${nv ? `${U.money(P.cost(sp, nv))} per verified` : 'none verified yet'}${since}`
             : `${sp ? `${U.money(sp)} spent, ` : ''}no account from ${pAds} in these dates${since}` });
-    }), 3);
+    }), PLATFORMS.length > 3 ? 4 : 3);
 
     // The Overview funnel, same 7 steps, read for the campaign.
     if (steps[2]) steps[2].detail = K.originDetail(steps);
@@ -339,7 +342,7 @@
       : null;
     out.funnel = U.card({ cls: 'chart-card', title: 'Funnel · 7 steps', sub: `${win} · the Overview funnel for the ${U.esc(c.name)} landing · % versus the previous step`,
       body: C.funnel(steps, `${c.name} funnel from impressions to projects created`, { verdicts: true }) + K.signupNote(steps, from, latam ? 'On the LATAM landing' : `With a ${c.prefix} campaign`)
-        + (funnelNote || `<p class="card-note">Same steps, targets and rules as the Overview funnel. Step 1 = the impressions of every paid campaign starting ${prefix} (Google Search, Meta, LinkedIn Ads) plus the organic impressions of the ${U.esc(c.name)} LinkedIn page posts. A link shared on a personal profile has no impression count, so its visits show apart in step 2. Steps 2 and 3 = GA4 sessions that entered on ${landingLabel}, tests excluded. Steps 4 to 7 = people whose first-touch campaign starts with ${prefix} (the ${U.esc(c.name)} channel), counted from ${U.esc(U.dshort(ATTRIBUTION_FROM))}: a sign-up keeps the campaign, not the entry page. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.${U.esc(startNote)}</p>`) });
+        + (funnelNote || `<p class="card-note">Same steps, targets and rules as the Overview funnel. Step 1 = the impressions of every paid campaign starting ${prefix} (Google Search, Meta, LinkedIn Ads, Reddit Ads) plus the organic impressions of the ${U.esc(c.name)} LinkedIn page posts. A link shared on a personal profile has no impression count, so its visits show apart in step 2. Steps 2 and 3 = GA4 sessions that entered on ${landingLabel}, tests excluded. Steps 4 to 7 = people whose first-touch campaign starts with ${prefix} (the ${U.esc(c.name)} channel), counted from ${U.esc(U.dshort(ATTRIBUTION_FROM))}: a sign-up keeps the campaign, not the entry page. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.${U.esc(startNote)}</p>`) });
 
     // Every channel of the campaign, paid and organic, side by side: what it cost, what it showed, the visits and the accounts.
     const group = (rows, keyOf, f) => { const m = new Map(); for (const r of rows || []) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + (Number(f(r)) || 0)); } return m; };
