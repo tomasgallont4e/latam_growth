@@ -63,7 +63,7 @@ test('Google Ads and Meta connectors convert spend before returning it', () => {
   assert.match(src, /customer\.currency_code/);
   assert.match(src, /fields=currency/);
   // Google Ads, Meta, the Meta ad accounts read only for their Rocket campaigns (metaRocketAccounts, 2026-12-05) and
-  // Reddit Ads (2026-12-08).
+  // Reddit Ads (redditAds, 2026-12-08).
   assert.equal((src.match(/fx\.convertSpendToUsd\(/g) || []).length, 4);
   assert.match(src, /source: 'google_ads', from, to, metrics: usd\.metrics/);
   assert.match(src, /source: 'meta', from, to, metrics: usd\.metrics/);
