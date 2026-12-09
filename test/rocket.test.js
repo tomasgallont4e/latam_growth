@@ -360,3 +360,56 @@ test('every paid and organic Rocket campaign counts in step 1, so the top of the
   assert.match(html, /1 page post · impressions of the company page only/);
   assert.match(html, /LinkedIn page posts 400 organic impressions/);
 });
+
+test('the assistant brief of a campaign carries its funnel, platforms, channels and pieces; one not started stays empty (2026-12-09)', () => {
+  const A = dashboard();
+  fixture(A);
+  const b = plain(A.campaignBrief('rocket', FROM, TO));
+  assert.equal(b.status, 'live');
+  assert.equal(b.from, '2026-12-03', 'read from the day Rocket started');
+  assert.equal(b.previous_window, null, 'no window before the start');
+  const step = Object.fromEntries(b.funnel.map((s) => [s.step, s]));
+  deepEqual(Object.keys(step), ['Impressions', 'Clicks to the landing', 'Landing sessions', 'Started sign-up', 'Accounts created', 'Logins', 'Projects created']);
+  assert.equal(step['Accounts created'].value, 10);
+  assert.equal(step['Projects created'].value, 3);
+  assert.equal(step.Impressions.value, 1000);
+  const google = b.platforms.find((p) => p.platform === 'Google Ads');
+  assert.equal(google.spend_usd, 50);
+  assert.equal(google.clicks, 60);
+  const ch = Object.fromEntries(b.channels.map((c) => [c.channel, c]));
+  assert.equal(ch['Google Search ads'].accounts, 6);
+  assert.equal(ch['Campaign only (landing Google button, older links)'].accounts, 4);
+  assert.equal(ch.Directories.sessions, 5);
+  assert.equal(b.pieces[0].piece, 'rkt_a');
+  assert.equal(b.pieces[0].accounts, 6);
+  assert.ok(!JSON.stringify(b).includes('latam_search'), 'nothing of LATAM');
+  assert.ok(!JSON.stringify(b).includes('qa-rocket'), 'no tests');
+  const lovable = plain(A.campaignBrief('lovable', FROM, TO));
+  assert.equal(lovable.status, 'not_started');
+  assert.equal(lovable.starts, '2026-12-10');
+  assert.equal(lovable.funnel, undefined);
+  const all = plain(A.campaignBrief('all', FROM, TO));
+  assert.equal(all.key, 'all');
+  const rocket = all.by_campaign.find((r) => r.campaign === 'Rocket');
+  assert.equal(rocket.accounts, 10);
+  assert.equal(rocket.spend_usd, 50);
+  assert.equal(all.by_campaign.find((r) => r.campaign === 'Lovable').starts, '2026-12-10');
+  assert.ok(all.platforms.find((p) => p.platform === 'Google Ads').spend_usd >= 50, 'Google Ads spend adds every campaign');
+  // The server keeps all of it and computes the campaign's cost per account.
+  const { cleanRequest } = require('../lib/assistant');
+  const { context } = cleanRequest({ mode: 'insights', question: 'q', context: { campaigns: [all, b, lovable] } });
+  deepEqual(context.campaigns.map((c) => c.key), ['all', 'rocket', 'lovable']);
+  const sig = context.campaign_signals.find((x) => x.key === 'rocket');
+  assert.equal(sig.totals.per_account_usd, 5);
+  assert.equal(sig.platforms.find((p) => p.platform === 'Google Ads').per_account_usd, 8.33);
+});
+
+test('the spend the assistant reads with the Overview funnel is the spend of the campaigns the funnel reads (2026-12-09)', () => {
+  const A = dashboard();
+  fixture(A);
+  A.S.data.metrics.push(m('google_ads', 'ad_spend', 7, 'campaign', 'latam_search'));
+  const google = (scope) => { A.S.overviewCampaign = scope; return (plain(A.overviewFunnel()).spend || []).find((x) => x.platform === 'Google Ads'); };
+  assert.equal(google('all').spend, 57, 'All campaigns adds Rocket to LATAM');
+  assert.equal(google('latam').spend, 7, 'LATAM keeps its own rows');
+  assert.equal(google('rocket').spend, 50, 'one campaign reads its own rows');
+});

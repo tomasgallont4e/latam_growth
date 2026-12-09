@@ -228,6 +228,131 @@
     }
   };
 
+  // What the Growth assistant reads for one campaign (2026-12-09: the assistant follows each campaign and all of
+  // Think4Ever). Everything is an aggregate the campaign tabs already show, for the dates given (the Overview funnel
+  // window), plus the same number of days just before them so the assistant can say what moved. key 'all' = every
+  // campaign together: Overview's own funnel, the platforms summed over every campaign and the campaign split.
+  // Only counts: no person, email or URL leaves the browser. A null stays null (not loaded), never 0.
+  const BRIEF_TOP = 10;
+  function briefSteps(steps) {
+    const C = A.charts;
+    return steps.map((s, i) => {
+      const p = i > 0 && !s.aside ? C.prevStep(steps, i) : -1, base = p >= 0 ? steps[p] : null;
+      return {
+        step: s.name, value: s.n == null ? null : Number(s.n), note: s.n == null ? s.note : undefined,
+        counts: s.aside ? (s.em === 'people' ? 'people' : 'events') : undefined,
+        pct_of_previous: base && base.n > 0 && s.n != null ? (s.pctN != null ? s.pctN : s.n) / base.n : null, previous_step: base ? base.name : undefined,
+        target_pct_of_previous: s.target != null ? s.target : undefined, target_max_pct_of_previous: s.targetMax != null ? s.targetMax : undefined,
+        above_previous_because: base && base.n != null && s.n != null && s.n > base.n ? s.over : undefined,
+        landing_sign_up_starts_ga4: s.landingStarts ? s.landingStarts.n : undefined,
+      };
+    });
+  }
+  // The month goal of the campaign (Overview's Goal per campaign): accounts so far against the goal and the pace to month end.
+  function briefGoal(key) {
+    const U = A.ui, D = A.D, S = A.S, month = S.goalMonth, today = U.today();
+    if (!month || !D.goalAccounts) return null;
+    const g = D.goalAccounts(month), first = `${month}-01`, last = U.endOfMonth(month);
+    const c = key === 'all' ? null : A.channels.campaign(key);
+    const goal = key === 'all' ? g.goal : key === 'latam' ? g.latamGoal : ((g.campaignGoals || []).find((x) => x.name === c.name) || {}).value;
+    const from = c && c.start > first ? c.start : first, to = last < today ? last : today;
+    if (from > to) return { month, accounts_goal: goal || null, accounts_so_far: null, starts: c ? c.start : undefined };
+    const steps = key === 'all' ? A.funnelKit.steps(from, to, 'all', 'all') : A.campaignFunnel(key, from, to);
+    const actual = steps[4] ? steps[4].n : null;
+    const elapsed = U.diffDays(from, to) + 1, span = U.diffDays(from, last) + 1;
+    const projected = actual != null ? (to < last ? (actual / elapsed) * span : actual) : null;
+    return { month, from, to, accounts_goal: goal || null, accounts_so_far: actual, days_elapsed: elapsed, days_in_goal: span,
+      projected_at_month_end: projected == null ? null : Math.round(projected),
+      required_by_today: goal ? Math.round((goal * elapsed) / span) : null };
+  }
+  // Google Ads campaigns of the campaign at the last sync (read only), with their status and budget.
+  function briefGoogleAds(isMine) {
+    const cfg = latestSnap('ads_config');
+    if (!cfg || (cfg.rows && cfg.rows[0] && cfg.rows[0].available === false)) return null;
+    return (cfg.rows || []).filter((x) => x.campaign && isMine(x)).slice(0, BRIEF_TOP).map((x) => ({
+      name: x.campaign, status: x.status, serving_status: x.serving_status, primary_status: x.primary_status,
+      daily_budget: x.budget, daily_budget_usd: x.budget_usd != null ? x.budget_usd : undefined, currency: x.currency,
+      countries: (x.countries || []).slice(0, 10), start: x.start, end: x.end, ads: x.ads }));
+  }
+  function briefPlatforms(c, from, to, prev) {
+    const now = paidOf(c, from, to), before = prev ? paidOf(c, prev.from, prev.to) : null;
+    return now.rows.map((r, i) => ({
+      platform: r.network === 'Google Ads' ? 'Google Ads' : r.short === 'Meta' ? 'Meta Ads' : r.short, connected: !!r.on,
+      spend_usd: r.spend, impressions: r.impressions, clicks: r.clicks, landing_sessions_from_its_utm: r.sessions,
+      previous_spend_usd: before ? before.rows[i].spend : null, previous_clicks: before ? before.rows[i].clicks : null,
+    }));
+  }
+  A.campaignBrief = (key, from, to) => {
+    const U = A.ui, D = A.D, S = A.S, CH = A.channels;
+    const days = U.diffDays(from, to) + 1, prevTo = U.addDays(from, -1), prevFrom = U.addDays(from, -days);
+    if (key === 'all') {
+      const steps = A.funnelKit.steps(from, to, 'all', 'all');
+      const pStart = prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom;
+      const prevSteps = prevTo >= A.LAUNCH ? A.funnelKit.steps(pStart, prevTo, 'all', 'all') : [];
+      const parts = CH.CAMPAIGNS.filter((c) => c.start <= to).map((c) => ({ c, rows: briefPlatforms(c, from, to, prevTo >= c.start ? { from: prevFrom < c.start ? c.start : prevFrom, to: prevTo } : null) }));
+      const plat = new Map();
+      for (const { rows } of parts) for (const r of rows) {
+        const o = plat.get(r.platform) || { platform: r.platform, connected: false };
+        o.connected = o.connected || r.connected;
+        for (const k of ['spend_usd', 'impressions', 'clicks', 'landing_sessions_from_its_utm', 'previous_spend_usd', 'previous_clicks']) if (r[k] != null) o[k] = (o[k] || 0) + Number(r[k]);
+        plat.set(r.platform, o);
+      }
+      const geo = new Map();
+      for (const c of CH.CAMPAIGNS) for (const r of (A.campaignGeo && A.campaignGeo.countries ? A.campaignGeo.countries(c.key, from, to).list : [])) {
+        const o = geo.get(r.country) || { country: r.country, impressions: 0, clicks: 0, spend_usd: 0, sessions: 0, accounts: 0 };
+        o.impressions += r.impressions || 0; o.clicks += r.clicks || 0; o.spend_usd += r.spend || 0; o.sessions += r.sessions || 0; o.accounts += r.accounts || 0;
+        geo.set(r.country, o);
+      }
+      return {
+        key: 'all', name: 'All of Think4Ever', status: 'live', from, to,
+        funnel: briefSteps(steps),
+        previous_window: prevSteps.length ? { from: pStart, to: prevTo, funnel: prevSteps.map((s) => ({ step: s.name, value: s.n == null ? null : Number(s.n) })) } : null,
+        platforms: [...plat.values()],
+        by_campaign: CH.CAMPAIGNS.map((c) => {
+          if (c.start > to) return { campaign: c.name, starts: c.start };
+          const f = c.start > from ? c.start : from, st = A.campaignFunnel(c.key, f, to), pr = paidOf(c, f, to);
+          return { campaign: c.name, spend_usd: pr.spend, impressions: pr.impressions, landing_sessions: st[2] ? st[2].n : null, accounts: st[4] ? st[4].n : null, projects: st[6] ? st[6].n : null };
+        }),
+        countries: [...geo.values()].sort((a, b) => b.accounts - a.accounts || b.sessions - a.sessions || b.impressions - a.impressions).slice(0, BRIEF_TOP),
+        goal: briefGoal('all'),
+      };
+    }
+    const c = CH.campaign(key);
+    if (c.start > to) return { key, name: c.name, status: 'not_started', starts: c.start, from, to, goal: briefGoal(key) };
+    const f = c.start > from ? c.start : from;
+    const prev = prevTo >= c.start ? { from: prevFrom < c.start ? c.start : prevFrom, to: prevTo } : null;
+    const steps = A.campaignFunnel(key, f, to), prevSteps = prev ? A.campaignFunnel(key, prev.from, prev.to) : [];
+    const isMine = (r) => CH.isCampaign(c.key, r.campaign);
+    const notTest = (r) => !CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign });
+    // Sessions with the campaign's UTM (GA4, any page) and accounts by first-touch UTM (PostHog), by channel and by piece.
+    const utm = D.utmRows(f, to).filter((r) => notTest(r) && isMine(r));
+    const aFrom = f > ATTRIBUTION_FROM ? f : ATTRIBUTION_FROM;
+    const acc = aFrom <= to ? D.accountsByUtm(aFrom, to) : null;
+    const accRows = acc ? acc.filter((r) => isMine(r) && notTest(r)) : null;
+    const byCh = new Map(CHANNELS.map((x) => [x.key, { channel: x.name, paid: !!x.paid, sessions: 0, accounts: accRows ? 0 : null }]));
+    for (const r of utm) byCh.get(channelOf(r)).sessions += Number(r.sessions) || 0;
+    if (accRows) for (const r of accRows) byCh.get(channelOf(r)).accounts += Number(r.people) || 0;
+    const pieceKey = (r) => [r.source, r.medium, r.campaign, r.content].map((v) => String(v == null || v === '' ? '(not set)' : v).trim().toLowerCase()).join('|');
+    const byPiece = new Map();
+    const pieceOf = (r) => { const k = pieceKey(r); if (!byPiece.has(k)) byPiece.set(k, { piece: r.content || '(not set)', source: r.source || '(not set)', medium: r.medium || '(not set)', utm_campaign: r.campaign || '(not set)', sessions: 0, accounts: accRows ? 0 : null }); return byPiece.get(k); };
+    for (const r of utm) pieceOf(r).sessions += Number(r.sessions) || 0;
+    if (accRows) for (const r of accRows) pieceOf(r).accounts += Number(r.people) || 0;
+    const geo = A.campaignGeo && A.campaignGeo.countries ? A.campaignGeo.countries(c.key, f, to).list : [];
+    return {
+      key, name: c.name, product: c.product, status: 'live', started: c.start, from: f, to,
+      utm_rule: c.prefix ? `utm_campaign starting ${c.prefix}` : 'every campaign not owned by Rocket, Lovable or Anything.com, untagged visits included',
+      funnel: briefSteps(steps),
+      previous_window: prev ? { from: prev.from, to: prev.to, funnel: prevSteps.map((s) => ({ step: s.name, value: s.n == null ? null : Number(s.n) })) } : null,
+      platforms: briefPlatforms(c, f, to, prev),
+      channels: [...byCh.values()].filter((x) => x.sessions > 0 || x.accounts > 0),
+      pieces: [...byPiece.values()].sort((a, b) => (b.accounts || 0) - (a.accounts || 0) || b.sessions - a.sessions).slice(0, BRIEF_TOP),
+      countries: geo.filter((r) => r.impressions || r.sessions || r.accounts).sort((a, b) => b.accounts - a.accounts || b.sessions - a.sessions || b.impressions - a.impressions).slice(0, BRIEF_TOP)
+        .map((r) => ({ country: r.country, impressions: r.impressions, clicks: r.clicks, spend_usd: r.spend, sessions: r.sessions, accounts: r.accounts })),
+      google_ads_campaigns: briefGoogleAds(isMine),
+      goal: briefGoal(key),
+    };
+  };
+
   // Every card of a campaign tab, from one pass over the data. Each tab picks its cards (SECTIONS below).
   function cards(c) {
     const U = A.ui, C = A.charts, D = A.D, S = A.S, CH = A.channels, P = A.paid;

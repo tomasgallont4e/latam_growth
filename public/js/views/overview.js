@@ -462,10 +462,15 @@
     const prevTo = U.addDays(w.from, -1), prevFrom = U.addDays(w.from, -days);
     const prevSteps = prevTo >= A.LAUNCH ? scopeSteps(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo, country, scope) : [];
     const D = A.D;
-    const spendOf = (k, a, b) => (D.has(k, 'ad_spend') ? D.sum(k, 'ad_spend', null, a, b) : null);
+    // Spend of the campaigns the funnel reads (2026-12-09): every campaign's rows for All campaigns (meta + meta_rocket +
+    // meta_lovable…), the platform's own rows for LATAM, the campaign's rows for one campaign. It read LATAM's rows only, so the
+    // assistant saw $28.79 against $421.97 for Dec 3 – Dec 9.
+    const spendKeys = (base) => (scope === 'latam' ? [base] : scope === 'all' ? [base, ...A.channels.CAMPAIGNS.map((c) => (c.sources || {})[base]).filter(Boolean)]
+      : [((A.channels.campaign(scope) || {}).sources || {})[base]].filter(Boolean));
+    const spendOf = (base, a, b) => { const ks = spendKeys(base).filter((k) => D.has(k, 'ad_spend')); return ks.length ? ks.reduce((t, k) => t + D.sum(k, 'ad_spend', null, a, b), 0) : null; };
     return {
       previous_window: prevSteps.length ? { window: U.win(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo), steps: prevSteps.map((x) => ({ step: x.name, value: x.n == null ? null : Number(x.n) })) } : null,
-      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
+      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads'], ['LinkedIn Ads', 'linkedin_ads'], ['Reddit Ads', 'reddit_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
       from: w.from, to: w.to, window: U.win(w.from, w.to),
       set_by: w.mode === 'range' ? 'From/To' : `Group by ${A.D.grainName()}`,
       country: all ? 'All countries' : country,
@@ -826,7 +831,7 @@
       + (goals ? U.section('Goal per campaign', 'Accounts created by LATAM, Rocket, Lovable and Anything.com against each goal in Targets: the Month at the top, or the selected dates when they are typed or Group by is Quarterly or Yearly', goals) : '')
       + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket, Lovable and Anything.com.', campaignsCard(from, to))
       + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))
-      + U.section('What matters', 'The assistant reads the funnel, channels and countries for these dates.', A.assistant.render())
+      + U.section('What matters', 'The assistant reviews each campaign and all of Think4Ever in the funnel window: what is working, what is not and what to do next.', A.assistant.render())
       + periodComparison()
       + U.section('Month progress', `Accounts created day by day in ${U.esc(U.monthName(S.goalMonth))} against the monthly goal`, trendCard());
   }
