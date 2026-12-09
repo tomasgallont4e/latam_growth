@@ -87,6 +87,80 @@ test('an extra Meta ad account that fails is skipped with its reason, never the 
   assert.doesNotMatch(row.reason, /test-token-123456/);
 });
 
+// LATAM wave 1 (2026-12-08): the LATAM Meta campaigns run in the Rocket account, next to Rocket and another program.
+function graphWithLatam(calls) {
+  return async (url) => {
+    calls.push(String(url));
+    const u = new URL(url), act = accountOf(url);
+    if (!act) return response({ data: [] });
+    if (u.searchParams.get('fields') === 'currency') return response({ currency: 'USD' });
+    if (u.searchParams.get('breakdowns') === 'country') {
+      return response({ data: act === '123'
+        ? [{ country: 'CO', date_start: date, spend: '20', impressions: '1000', inline_link_clicks: '10' }]
+        : [
+          { campaign_name: 'launch_meta_co_202612', country: 'CO', date_start: date, spend: '30', impressions: '4000', inline_link_clicks: '40', actions: [{ action_type: 'offsite_conversion.fb_pixel_complete_registration', value: '2' }] },
+          { campaign_name: 'launch_meta_mx_202612', country: 'MX', date_start: date, spend: '45', impressions: '6000', inline_link_clicks: '55' },
+          { campaign_name: 'from-rocket-meta', country: 'EG', date_start: date, spend: '12.5', impressions: '20000', inline_link_clicks: '700' },
+          { campaign_name: 'Canada brand', country: 'CA', date_start: date, spend: '80', impressions: '5000', inline_link_clicks: '20' },
+        ] });
+    }
+    if (/outbound_clicks/.test(u.searchParams.get('fields') || '')) {
+      return response({ data: act === '123' ? [] : [
+        { campaign_name: 'launch_meta_co_202612', date_start: date, outbound_clicks: [{ action_type: 'outbound_click', value: '35' }] },
+        { campaign_name: 'from-rocket-meta', date_start: date, outbound_clicks: [{ action_type: 'outbound_click', value: '600' }] },
+      ] });
+    }
+    if (act === '123') return response({ data: [{ campaign_name: 'Boost LATAM', date_start: date, spend: '20', impressions: '1000', clicks: '30', inline_link_clicks: '10' }] });
+    return response({ data: [
+      { campaign_name: 'from-rocket-meta', date_start: date, spend: '12.5', impressions: '20000', clicks: '900', inline_link_clicks: '700' },
+      { campaign_name: 'launch_meta_co_202612', date_start: date, spend: '30', impressions: '4000', clicks: '60', inline_link_clicks: '40', actions: [{ action_type: 'offsite_conversion.fb_pixel_complete_registration', value: '2' }] },
+      { campaign_name: 'launch_meta_mx_202612', date_start: date, spend: '45', impressions: '6000', clicks: '70', inline_link_clicks: '55' },
+      { campaign_name: 'Canada brand', date_start: date, spend: '80', impressions: '5000', clicks: '40', inline_link_clicks: '20' },
+    ] });
+  };
+}
+
+test('the LATAM launch campaigns of the Rocket account count as LATAM Meta, with their country split and outbound clicks', async (t) => {
+  env(t, { META_TOKEN: 'test-token-123456', META_AD_ACCOUNT_ID: 'act_123', META_ROCKET_AD_ACCOUNT_IDS: 'act_999', META_PAGE_ID: undefined, META_IG_USER_ID: undefined });
+  t.mock.method(global, 'fetch', graphWithLatam([]));
+  const load = await fresh().meta();
+  assert.equal(total(rowsOf(load, 'ad_spend', 'launch_meta_co_202612')), 30);
+  assert.equal(total(rowsOf(load, 'ad_spend', 'launch_meta_mx_202612')), 45);
+  assert.equal(total(rowsOf(load, 'ad_results', 'launch_meta_co_202612')), 2);
+  assert.equal(rowsOf(load, 'ad_spend', 'Canada brand').length, 0, 'a campaign of another program still never reaches the dashboard');
+  assert.equal(total(rowsOf(load, 'ad_outbound_clicks', 'launch_meta_co_202612')), 35);
+  assert.equal(rowsOf(load, 'ad_outbound_clicks', 'from-rocket-meta').length, 0, 'Rocket keeps only its campaign rows');
+  const geo = (metric, country) => total(load.metrics.filter((r) => r.metric === metric && r.dim === 'country' && r.dim_value === country));
+  assert.equal(geo('ad_spend_geo', 'Colombia'), 50, 'main account 20 plus the LATAM campaign 30, one row per country and day');
+  assert.equal(load.metrics.filter((r) => r.metric === 'ad_spend_geo' && r.dim_value === 'Colombia').length, 1);
+  assert.equal(geo('ad_spend_geo', 'Mexico'), 45);
+  assert.equal(geo('ad_results_geo', 'Colombia'), 2);
+  assert.equal(geo('ad_spend_geo', 'EG') + geo('ad_spend_geo', 'Canada'), 0, 'Rocket and other programs add nothing to the LATAM country split');
+  const snap = load.snapshots.find((s) => s.key === 'rocket_ad_accounts');
+  assert.deepEqual(snap.rows, [{ account: 'act_999', available: true, campaigns: ['from-rocket-meta'], currency: 'USD', latam_campaigns: ['launch_meta_co_202612', 'launch_meta_mx_202612'] }]);
+  const { separateRocket } = require('../lib/latamScope');
+  const read = separateRocket(load.metrics.map((r) => ({ ...r, source: 'meta' })));
+  assert.equal(total(read.filter((r) => r.source === 'meta' && r.metric === 'ad_spend')), 95, 'LATAM Meta: boost 20 + Colombia 30 + Mexico 45');
+  assert.equal(total(read.filter((r) => r.source === 'meta_rocket' && r.metric === 'ad_spend')), 12.5);
+});
+
+test('if the country split of the LATAM campaigns fails, their campaign rows stay and the reason is kept without the token', async (t) => {
+  env(t, { META_TOKEN: 'test-token-123456', META_AD_ACCOUNT_ID: 'act_123', META_ROCKET_AD_ACCOUNT_IDS: 'act_999', META_PAGE_ID: undefined, META_IG_USER_ID: undefined });
+  t.mock.method(console, 'warn', () => {});
+  const base = graphWithLatam([]);
+  t.mock.method(global, 'fetch', async (url) => {
+    const u = new URL(url);
+    if (accountOf(url) === '999' && u.searchParams.get('breakdowns') === 'country') return failure(500, `{"error":{"message":"temporary"}} access_token=${process.env.META_TOKEN}`);
+    return base(url);
+  });
+  const load = await fresh().meta();
+  assert.equal(total(rowsOf(load, 'ad_spend', 'launch_meta_co_202612')), 30);
+  const row = load.snapshots.find((s) => s.key === 'rocket_ad_accounts').rows[0];
+  assert.equal(row.available, true);
+  assert.match(row.latam_detail_error, /temporary/);
+  assert.doesNotMatch(row.latam_detail_error, /test-token-123456/);
+});
+
 test('GA4 paid sessions of every Rocket campaign get their platform\'s Rocket name; LATAM keeps the rest', async (t) => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   env(t, { GA4_PROPERTY_ID: '123', GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'test@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }) });
