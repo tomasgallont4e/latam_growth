@@ -90,7 +90,7 @@
     if (missing.length === SOURCES.length) {
       return wrap(c, from, to, layer, U.card({ title: 'Countries', body: U.empty('Waiting for the next sync', 'The country of each campaign arrives with the next sync of Google Ads, Meta, LinkedIn Ads, GA4 and PostHog.', 'earth-americas') }));
     }
-    const who = c.key === 'latam' ? 'LATAM campaigns (not Rocket, Lovable or Anything.com) and visits with no UTM' : `campaigns starting ${U.esc(c.prefix)}`;
+    const who = c.key === 'latam' ? 'LATAM campaigns (not Rocket, Lovable or Anything.com) and visits with no UTM' : `campaigns starting ${U.esc(c.utmLabel || c.prefix)}`;
     const pending = missing.length ? ` ${U.esc(missing.join(', '))} ${missing.length > 1 ? 'have' : 'has'} not sent countries yet, so ${missing.length > 1 ? 'their numbers read' : 'its numbers read'} 0 until the next sync.` : '';
     const note = `<p class="card-note">Ads: Google Ads counts where the people who saw the ad were; Meta counts the country it reports for each impression; LinkedIn Ads counts the country of the member, approximate, leaves out very small counts and sends it a day or two late, so its last days read lower than its campaign totals. Spend in US dollars; Meta clicks are link clicks and LinkedIn clicks are landing page clicks. Sessions: GA4 sessions of ${who}, by the visitor's country, tests left out. Accounts: External people whose first-touch campaign is ${c.key === 'latam' ? 'LATAM' : U.esc(c.name)}, by the country of their first sign-in; people who never signed in are Unknown.${pending}</p>`;
     if (!list.length) {
