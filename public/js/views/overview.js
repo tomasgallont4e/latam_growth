@@ -348,10 +348,10 @@
     const onSite = onSiteFlags(visits, utmTotal, utm);
     // The Rocket.new landing (/rocket, /rocket/es, tests included) has its own funnel in the Rocket tab, so it is taken
     // out of the go-host sessions here (decided 2026-12-03). GA4 does not split it by country: a country view keeps it.
-    // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable, /anything) has its tab.
+    // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable, /ready, /anything) has its tab.
     const rocketRows = all && latamOnly ? D.otherLandingRows(from, to) : null;
     const rocketSessions = rocketRows ? add(rocketRows.map((r) => r.sessions)) : 0;
-    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /anything)' : ''}`;
+    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /ready, /anything)' : ''}`;
     // All countries with the go-host UTM report: step 3 counts the same rows as step 2 and the origin list under it (the
     // Rocket landing taken out row by row, tests out), so the list adds up to the step. Decided 2026-12-07: the country
     // report minus the Rocket count of another GA4 report left 13 of the Dec 1–7 sessions unexplained (102 shown, 115
@@ -674,7 +674,7 @@
       const n = steps[i] && steps[i].rocketOut;
       if (n > 0) people.push(`${U.fmt(n)} ${n === 1 ? one : many}`);
     });
-    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable or from-anything in steps 4 to 7 (${people.join(', ')})` : '';
+    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, ready- or from-anything in steps 4 to 7 (${people.join(', ')})` : '';
     if (!landing && !who) return '';
     return `<p class="card-note">Rocket, Lovable and Anything.com have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The overall goal above still counts every account.</p>`;
   }
@@ -811,7 +811,7 @@
         { t: 'Spend per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
         { t: 'Projects', num: 1, f: (r) => num(r.projects) },
       ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
-        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, from-anything…) and its landing (/rocket, /lovable, /anything); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…) and its landing (/rocket, /lovable, /ready, /anything); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
   }
   function render() {
     const U = A.ui, S = A.S;
