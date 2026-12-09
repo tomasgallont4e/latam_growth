@@ -254,7 +254,8 @@
   // The part of a step that comes from the step above (pctN), when the step also holds people the step above never
   // reported: clicks to the landing from links of past ads, with no impressions in these dates.
   const rateN = (s) => (s.pctN != null ? s.pctN : s.n);
-  const pastNote = (s) => (s.past ? `${U.pct(s.past.share, 0)} from earlier ads` : '');
+  // past.label / past.nowLabel name the two parts when they are not earlier ads and ads of these dates (the Rocket tab).
+  const pastNote = (s) => (s.past ? `${U.pct(s.past.share, 0)} ${s.past.label || 'from earlier ads'}` : '');
   C.weakest = (steps) => {
     let worst = -1, wv = Infinity;
     for (let k = 1; k < steps.length; k++) {
@@ -282,11 +283,13 @@
   };
   // The actual-vs-target box: the % and its target at the same size, a meter between them and a short verdict.
   // foot: an optional line under the numbers that says what the % divides.
-  const verdictBox = (cls, big, head, sub, target, fill, foot) => {
+  // edge: which two funnel steps the % compares ("Step 3 → 4"), so the box is never read as the next transition
+  // (on a phone it stacks above its own step: app.css, added 2026-12-07).
+  const verdictBox = (cls, big, head, sub, target, fill, foot, edge) => {
     const meter = target != null ? `<span class="fv-meter" aria-hidden="true"><i style="width:${Math.round(Math.max(0, Math.min(1, fill || 0)) * 100)}%"></i></span>` : '';
     const goal = target != null ? `<span class="fv-target"><span class="sr-only">target </span>${U.esc(target)}</span>` : '';
     return `<div class="funnel-verdict ${cls}"><span class="fv-head"><b>${U.esc(head)}</b>${sub ? `<small>${U.esc(sub)}</small>` : ''}</span>`
-      + `<span class="fv-nums${target != null ? '' : ' no-target'}"><span class="fv-pct"><span class="sr-only">actual </span>${U.esc(big)}</span>${meter}${goal}</span>${foot ? `<span class="fv-foot">${U.esc(foot)}</span>` : ''}</div>`;
+      + `<span class="fv-nums${target != null ? '' : ' no-target'}"><span class="fv-pct"><span class="sr-only">actual </span>${U.esc(big)}</span>${meter}${goal}</span>${foot ? `<span class="fv-foot">${U.esc(foot)}</span>` : ''}${edge ? `<span class="fv-edge">${U.esc(edge)}</span>` : ''}</div>`;
   };
   // One rate against a target outside the funnel, with the funnel's thresholds: on target at the target, close
   // from 80% of it, below under that. compact = the table-cell size (class is-compact).
@@ -313,10 +316,11 @@
     if (s.kind === 'rate' || s.separate) return note(s.bridge || 'Separate path');
     const p = prevOf(steps, k), a = steps[p].n, b = rateN(s);
     const vs = p === k - 1 ? '' : `vs ${steps[p].name}`;
-    if (a == null || b == null) return block('is-empty', '–', 'No data yet', 'not zero', tgt, 0);
+    const edge = `Step ${p + 1} → ${k + 1}`;
+    if (a == null || b == null) return block('is-empty', '–', 'No data yet', 'not zero', tgt, 0, null, edge);
     // A step that also holds people from earlier ads says what its % divides, under the numbers.
     const foot = s.past ? `${U.fmt(b)} ${s.past.unit} ÷ ${U.fmt(a)} ${s.past.base}` : null;
-    const box = (cls, big, head, sub, target, fill) => verdictBox(cls, big, head, sub, target, fill, foot);
+    const box = (cls, big, head, sub, target, fill) => verdictBox(cls, big, head, sub, target, fill, foot, edge);
     // More people than the step above, also when the step above is 0 (no ratio then: show how many more).
     if (b > a) {
       const r = a ? b / a : null;
@@ -376,7 +380,7 @@
       const width = (v) => Math.min(100, Math.max(0, (v / denom) * 100)).toFixed(2);
       const bar = split
         ? `<div class="funnel-bar"><div class="funnel-track is-split">${s.past.current ? `<div class="funnel-fill" style="width:${width(s.past.current)}%"></div>` : ''}<div class="funnel-fill is-past" style="width:${width(s.past.visits)}%"></div></div>`
-          + `<div class="funnel-legend"><span class="fl-now">${U.fmt(s.past.current)} from these dates</span><span class="fl-past">${U.fmt(s.past.visits)} from earlier ads</span></div></div>`
+          + `<div class="funnel-legend"><span class="fl-now">${U.fmt(s.past.current)} ${U.esc(s.past.nowLabel || 'from these dates')}</span><span class="fl-past">${U.fmt(s.past.visits)} ${U.esc(s.past.label || 'from earlier ads')}</span></div></div>`
         : `<div class="funnel-track${pend ? ' pending' : ''}">${pend ? '' : `<div class="funnel-fill" style="width:${w.toFixed(2)}%"></div>`}</div>`;
       h += `<div class="funnel-step${s.aside ? ' is-aside' : ''}" role="listitem"><span class="funnel-idx">${k + 1}</span><span class="funnel-name">${U.esc(s.name)}<small>${U.esc(s.src)}</small></span>${bar}<span class="funnel-count">${count}</span>${verdicts ? verdict(steps, k, weak) : ''}</div>`;
       // detail: HTML the caller opens in place under the step (Overview: where the landing sessions came from).

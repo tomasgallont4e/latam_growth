@@ -159,6 +159,32 @@
     const note = `<p class="card-note">Matched by portal account inside PostHog; internal accounts excluded.${U.esc(live + check)}</p>`;
     return U.section(title, sub, U.card({ title: cardTitle, body: body + plans + note }));
   }
+  // The section's campaign (router: #rocket/product…). split = the rows carry the first-touch campaign.
+  function campaignScope(data) {
+    const CH = A.channels, key = A.S.campaign || 'latam', c = CH.campaign(key) || CH.campaign('latam');
+    const hasCampaign = !!(data.cov && data.cov.first_touch_campaign === true);
+    if (!hasCampaign) return { split: false, name: c.name, note: key === 'latam' ? 'Every portal account: this sync does not carry the first-touch campaign yet, so Rocket, Lovable and Anything.com accounts are included.' : `Waiting for the next PostHog sync to tell ${c.name} accounts apart; nothing is shown as ${c.name} yet.` };
+    const byDay = (keep) => {
+      const out = new Map();
+      for (const r of A.D.M()) {
+        if (r.source !== 'posthog' || r.metric !== 'ph_projects_utm' || r.dim !== 'utm') continue;
+        const [source, medium, campaign] = String(r.dim_value || '').split('|');
+        if (CH.isTest({ source, medium, campaign }) || !keep(CH.campaignKey(campaign))) continue;
+        out.set(r.date, (out.get(r.date) || 0) + (Number(r.value) || 0));
+      }
+      return out;
+    };
+    const accounts = data.accounts.filter((r) => CH.campaignKey(r.campaign) === key);
+    let projects;
+    if (key === 'latam') {
+      const other = byDay((k) => k !== 'latam');
+      projects = data.projects.map((r) => (r.internal ? r : { ...r, projects: Math.max(0, (Number(r.projects) || 0) - (other.get(r.date) || 0)) }));
+    } else projects = [...byDay((k) => k === key)].map(([date, n]) => ({ date, internal: false, projects: n }));
+    const note = key === 'latam'
+      ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable and Anything.com accounts are in their own Product usage.'
+      : `${c.name} accounts: first-touch campaign starting ${c.prefix}. Projects are the PostHog projects of people with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
+    return { split: true, name: c.name, accounts, projects, note };
+  }
   function render() {
     const U = A.ui, P = A.productUsage;
     const from = A.LAUNCH;
@@ -173,6 +199,11 @@
         + U.section('Waiting on Product', 'Shown as no data, never as zero.', `<div class="grid-2">${later(null, cutoffWanted, hp.ok).join('')}</div>`);
     }
     const cutoff = data.head.to && data.head.to < cutoffWanted ? data.head.to : cutoffWanted;
+    // One campaign at a time (2026-12-08): the accounts whose first-touch campaign is the section's (LATAM = no other
+    // campaign). Projects per day carry no account, so a campaign's projects are its PostHog ph_projects_utm rows, and
+    // LATAM keeps every project minus those of the other campaigns.
+    const scope = campaignScope(data);
+    if (scope.split) data = { ...data, accounts: scope.accounts, projects: scope.projects };
     const s = P.summarize({ accounts: data.accounts, projectDays: data.projects, from, cutoff });
     const last = s.daily[s.daily.length - 1] || {};
     const sum = (f) => s.daily.reduce((n, r) => n + r[f], 0);
@@ -207,7 +238,8 @@
       { t: '7-day activation', num: 1, f: (c) => (c.open ? '–' : U.pct(c.activated_7d / c.accounts, 0)) },
     ], s.cohorts.slice().reverse()) : U.empty('No cohorts yet', 'No external account_created in this period.', 'users');
     const note = '<p class="card-note">Unique accounts are keyed by portal_user_id inside PostHog; no identifier is stored here. Open cohort = created less than 7 days before the cut, so it can still activate. Small cohorts move the rate a lot; read it with its n.</p>';
-    return U.section('Product usage', 'PostHog · unique portal accounts and distinct projects · separate from the acquisition funnel', header + `<div class="grid-3">${kpis.join('')}</div>`)
+    const scopeNote = `<p class="card-note">${U.esc(scope.note)}</p>`;
+    return U.section(`Product usage · ${scope.name}`, 'PostHog · unique portal accounts and distinct projects · separate from the acquisition funnel', header + scopeNote + `<div class="grid-3">${kpis.join('')}</div>`)
       + paidSection(data, cutoff, hp)
       + plansSection(hp)
       + U.section('Daily trend', 'Last 14 consolidated days. Units differ per column; nothing is added across them.', U.card({ title: 'Daily activity and projects', body: trend }))

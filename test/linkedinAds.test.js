@@ -33,10 +33,22 @@ test('page analytics and ads reporting are configured separately', (t) => {
 test('ads reporting: daily rows by campaign in the linkedin_ads source', async (t) => {
   withEnv(t, { LINKEDIN_AD_ACCOUNT_ID: '558716366', LINKEDIN_ADS_TOKEN: 'secret' });
   const { connectors } = require('../lib/connectors');
-  const calls = [];
+  const calls = [], geoUrls = [];
   t.mock.method(global, 'fetch', async (url, opts) => {
     calls.push({ url, opts });
     if (url.includes('/adCampaigns')) return reply({ elements: [{ id: 11, name: 'Boost A' }] });
+    if (url.includes('/rest/geo?ids=')) return reply({ results: { 103644278: { id: 103644278, defaultLocalizedName: { value: 'United States' } } } });
+    if (url.includes('pivot=MEMBER_COUNTRY_V2')) {
+      // The country split: the MEMBER_ pivot alone, one campaign per call, only campaigns with rows in the slice.
+      geoUrls.push(url);
+      assert.ok(url.includes('q=analytics') && url.includes('timeGranularity=DAILY') && url.includes('start:(year:2026,month:10,day:1)'));
+      if (!url.includes('campaigns=List(urn%3Ali%3AsponsoredCampaign%3A11)')) return reply({ elements: [] });
+      // One known country and one id LinkedIn cannot name.
+      return reply({ elements: [
+        { dateRange: day(2026, 10, 17), pivotValues: ['urn:li:geo:103644278'], impressions: 700, landingPageClicks: 6, costInUsd: '3' },
+        { dateRange: day(2026, 10, 17), pivotValues: ['urn:li:geo:999'], impressions: 250, landingPageClicks: 2, costInUsd: '1' },
+      ] });
+    }
     if (url.includes('/adAnalytics')) {
       // Only the first 30-day slice has data.
       if (!url.includes('start:(year:2026,month:10,day:1)')) return reply({ elements: [] });
@@ -62,7 +74,17 @@ test('ads reporting: daily rows by campaign in the linkedin_ads source', async (
   assert.equal(row('ad_impressions', '2026-10-18').dim_value, 'Campaign 22');
   assert.equal(row('ad_clicks', '2026-10-18').value, 0);
   assert.equal(row('ad_clicks_all', '2026-10-18').value, 3);
-  assert.equal(load.metrics.length, 8);
+  // 8 campaign rows, then 2 countries × 3 measures of the country split.
+  assert.equal(load.metrics.filter((r) => r.dim === 'campaign').length, 8);
+  const geo = (metric) => Object.fromEntries(load.metrics.filter((r) => r.metric === metric).map((r) => [r.dim_value, r.value]));
+  assert.deepEqual(geo('ad_impressions_campaign_geo'), { 'latam|United States': 700, 'latam|Unknown': 250 });
+  assert.deepEqual(geo('ad_clicks_campaign_geo'), { 'latam|United States': 6, 'latam|Unknown': 2 });
+  assert.deepEqual(geo('ad_spend_campaign_geo'), { 'latam|United States': 3, 'latam|Unknown': 1 });
+  assert.ok(load.metrics.filter((r) => /_campaign_geo$/.test(r.metric)).every((r) => r.dim === 'campaign_country' && r.date === '2026-10-17'));
+  assert.equal(load.metrics.length, 14);
+  assert.equal(load.snapshots[0].rows[0].geo_rows, 6);
+  // Campaigns 11 and 22 had rows in the first slice only: two country calls.
+  assert.equal(geoUrls.length, 2);
   assert.equal(load.snapshots[0].key, 'ads_coverage');
   assert.equal(load.snapshots[0].rows[0].campaigns, 2);
   // The page analytics endpoints are never called, and every call carries the ads token.
@@ -71,6 +93,41 @@ test('ads reporting: daily rows by campaign in the linkedin_ads source', async (
   const analytics = calls.find((c) => c.url.includes('/adAnalytics'));
   assert.ok(analytics.url.includes('accounts=List(urn%3Ali%3AsponsoredAccount%3A558716366)'));
   assert.ok(analytics.url.includes('pivot=CAMPAIGN') && analytics.url.includes('timeGranularity=DAILY'));
+});
+
+test('ads reporting: a field LinkedIn refuses with the country pivot is dropped, and a refused split keeps the campaign rows', async (t) => {
+  withEnv(t, { LINKEDIN_AD_ACCOUNT_ID: '558716366', LINKEDIN_ADS_TOKEN: 'secret' });
+  const { connectors } = require('../lib/connectors');
+  let refuseAll = false;
+  const geoUrls = [];
+  t.mock.method(global, 'fetch', async (url) => {
+    if (url.includes('/adCampaigns')) return reply({ elements: [{ id: 11, name: 'from-rocket-li' }] });
+    if (url.includes('/rest/geo?ids=')) return reply({ results: { 101: { defaultLocalizedName: { value: 'India' } } } });
+    if (url.includes('pivot=MEMBER_COUNTRY_V2')) {
+      geoUrls.push(url);
+      const bad = { message: 'Invalid param.', errorDetails: { inputErrors: [{ description: 'costInUsd is not available with demographic pivots' }] } };
+      if (refuseAll || url.includes('costInUsd')) return reply(bad, false, 400);
+      return reply({ elements: [{ dateRange: day(2026, 10, 2), pivotValues: ['urn:li:geo:101'], impressions: 5, landingPageClicks: 1 }] });
+    }
+    if (url.includes('/adAnalytics')) {
+      if (!url.includes('start:(year:2026,month:10,day:1)')) return reply({ elements: [] });
+      return reply({ elements: [{ dateRange: day(2026, 10, 2), pivotValues: ['urn:li:sponsoredCampaign:11'], impressions: 5, costInUsd: '0.5' }] });
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+  let load = await connectors.linkedin_ads();
+  // Asked with spend, refused, asked again without it: impressions and clicks by country, no spend rows read as 0.
+  assert.equal(geoUrls.length, 2);
+  assert.ok(!geoUrls[1].includes('costInUsd'));
+  const geo = (metric) => load.metrics.filter((r) => r.metric === metric).map((r) => [r.date, r.dim_value, r.value]);
+  assert.deepEqual(geo('ad_impressions_campaign_geo'), [['2026-10-02', 'rocket|India', 5]]);
+  assert.deepEqual(geo('ad_clicks_campaign_geo'), [['2026-10-02', 'rocket|India', 1]]);
+  assert.deepEqual(geo('ad_spend_campaign_geo'), []);
+  // Every field set refused: no country rows, the campaign rows are there.
+  refuseAll = true;
+  load = await connectors.linkedin_ads();
+  assert.equal(load.metrics.filter((r) => r.dim === 'campaign_country').length, 0);
+  assert.equal(load.metrics.find((r) => r.metric === 'ad_impressions' && r.dim === 'campaign').value, 5);
 });
 
 test('an empty ads answer fails, so nothing stored is cleared', async (t) => {

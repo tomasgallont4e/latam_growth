@@ -44,13 +44,14 @@
     T.ensure(month, true, 'LATAM'); // the month-goal strips on every screen read the LATAM level
   };
 
-  // Read-only: the LATAM Sign-ups goal saved for a month (total_signups, else platform_signups), used by
-  // the 500K goal card (D.goalAccounts). The first call fetches that month's LATAM targets in the
-  // background (re-render on arrival); returns null until loaded or when none is saved.
-  T.signupGoal = (month) => {
+  // Read-only: the accounts goal saved for a month and level (total_signups, else platform_signups). LATAM's is
+  // the 500K goal card's (D.goalAccounts); a campaign's (level = 'Rocket', 'Lovable') is Overview's Goal per
+  // campaign. The first call fetches that month's targets of the level in the background (re-render on arrival);
+  // returns null until loaded or when none is saved.
+  T.accountGoal = (month, level = 'LATAM') => {
     if (!month) return null;
-    const key = ck(month, 'LATAM');
-    if (!T.byMonth[key]) { if (!T.loading[key]) T.ensure(month, false, 'LATAM'); return null; }
+    const key = ck(month, level);
+    if (!T.byMonth[key]) { if (!T.loading[key]) T.ensure(month, false, level); return null; }
     for (const k of ['total_signups', 'platform_signups']) {
       const row = T.byMonth[key].find((t) => t.metric_key === k);
       const v = row ? Number(row.target_value) : NaN;
@@ -58,6 +59,7 @@
     }
     return null;
   };
+  T.signupGoal = (month) => T.accountGoal(month, 'LATAM');
 
   // Goal for one metric in one month and level: month-to-date actual, % of target, pace to month end and status.
   T.goal = (key, month, country = 'LATAM') => {
@@ -87,6 +89,9 @@
   T.actual = (key, country, from, to) => {
     const D = A.D;
     if (country === 'LATAM') return D.actual(key, from, to);
+    // A campaign level (2026-12-08): 'Rocket' or 'Lovable' as the target's country, read by views/campaign.js.
+    const camp = A.channels.CAMPAIGNS.find((c) => c.key !== 'latam' && c.name === country);
+    if (camp) return A.campaignActual ? A.campaignActual(key, camp.key, from, to) : null;
     const geo = (metric) => D.countryMetric(metric, country, from, to);
     const snapRow = (src, k) => { const s = D.snap(src, k, from, to); return s && (s.rows || []).find((r) => r.country === country) || null; };
     const sessions = () => D.has('ga4', 'ga_geo_sessions') ? geo('ga_geo_sessions') : null;
@@ -152,7 +157,7 @@
     const goals = keys.map((k) => T.goal(k, month, 'LATAM')).filter(Boolean);
     const today = U.today(), last = U.endOfMonth(month);
     const to = [last, today].sort()[0];
-    const sub = `Month to date (${U.win(`${month}-01`, to)}) vs the ${U.monthName(month)} target · Month selector at the top, not From/To · costs are lower-is-better`;
+    const sub = `Month to date (${U.win(`${month}-01`, to)}) against the ${U.monthName(month)} target. Change the month with Month at the top; the dates there do not apply here. For costs, lower is better.`;
     const link = `<button type="button" class="btn btn-secondary btn-sm" data-go="targets">${U.icon('bullseye')} Targets</button>`;
     if (!goals.length) return U.section(`Month goals · ${U.monthName(month)}`, sub, `<div class="goal-empty"><span>${U.icon('bullseye')} No targets set for ${U.monthName(month)} on these metrics yet.</span>${link}</div>`);
     return U.section(`Month goals · ${U.monthName(month)}`, sub, `<div class="goal-row">${goals.map(T.card).join('')}</div>`, link);
@@ -212,6 +217,11 @@
   function render() {
     const S = A.S;
     TV.month = S.goalMonth;
+    // In a campaign section (Rocket, Lovable) the targets are that campaign's, stored with the campaign name as the
+    // level; the LATAM section keeps LATAM and its markets.
+    const camp = S.campaign && S.campaign !== 'latam' ? A.channels.campaign(S.campaign) : null;
+    if (camp) TV.country = camp.name;
+    else if (A.channels.CAMPAIGNS.some((c) => c.key !== 'latam' && c.name === TV.country)) TV.country = 'LATAM';
     const month = TV.month;
     const country = TV.country;
     if (!T.byMonth[ck(month, country)]) T.ensure(month, false, country);
@@ -221,10 +231,10 @@
     const markets = Object.keys((PV.plan || {}).countries || {});
     const options = ['LATAM', ...markets].map((name) => `<option value="${U.esc(name)}"${name === country ? ' selected' : ''}>${name === 'LATAM' ? 'LATAM (all markets)' : U.esc(name)}</option>`).join('');
     const level = country === 'LATAM' ? 'LATAM' : U.esc(country);
-    const head = `<section class="card"><div class="card-header"><div><div class="card-title">Monthly targets</div><div class="card-sub">Set for ${level} or for any single market. Upload a CSV (month, country, metric_key, target_value) or edit a value in the table. Rates accept 45% or 0.45.</div></div></div>
+    const head = `<section class="card"><div class="card-header"><div><div class="card-title">Monthly targets · ${camp ? U.esc(camp.name) : level}</div><div class="card-sub">${camp ? `Set for the ${U.esc(camp.name)} campaign. Upload a CSV (month, country = ${U.esc(camp.name)}, metric_key, target_value) or edit a value in the table. Actuals read only this campaign (${U.esc(camp.prefix)}…, ${U.esc(camp.landingLabel)}).` : `Set for ${level} or for any single market. Upload a CSV (month, country, metric_key, target_value) or edit a value in the table.`} Rates accept 45% or 0.45.</div></div></div>
       <div class="form-row">
-        <span class="text-muted">${U.esc(U.monthName(month))} · set with the Month selector at the top</span>
-        <label class="field" for="t-country"><span>Country</span><select id="t-country" style="width:220px">${options}</select></label>
+        <span class="text-muted">${U.esc(U.monthName(month))} · change it with Month at the top</span>
+        ${camp ? '' : `<label class="field" for="t-country"><span>Country</span><select id="t-country" style="width:220px">${options}</select></label>`}
         <button type="button" class="btn btn-secondary" data-t-template>${U.icon('file-arrow-down')} Download template</button>
         <label class="btn btn-primary" for="t-file" style="margin:0">${U.icon('file-arrow-up')} Upload targets CSV<input type="file" id="t-file" accept=".csv,text/csv" hidden></label>
       </div></section>`;
@@ -252,7 +262,8 @@
         { t: '', num: 1, f: (r) => (TV.editing === r.key ? '' : `<div class="row-actions"><button type="button" class="ghost-icon-btn" data-t-edit="${U.esc(r.key)}" aria-label="${r.t ? 'Edit' : 'Set'} ${U.esc(r.m.label)} target" title="${r.t ? 'Edit' : 'Set'}">${U.icon(r.t ? 'pen' : 'plus')}</button>${r.t ? `<button type="button" class="ghost-icon-btn danger" data-t-del="${r.t.id}" aria-label="Delete ${U.esc(r.m.label)} target" title="Delete">${U.icon('trash-can', 'fa-regular')}</button>` : ''}</div>`) },
       ], tableRows),
     });
-    return `${planForm()}${head}${TV.preview ? `<section class="section">${previewBox()}</section>` : ''}${goals}<section class="section">${table}</section>`;
+    // Every campaign's Targets has the same layout (2026-12-08); LATAM keeps its 500K scale plan under the table.
+    return `${head}${TV.preview ? `<section class="section">${previewBox()}</section>` : ''}${goals}<section class="section">${table}</section>${camp ? '' : planForm()}`;
   }
   async function afterChange(msg) { U.toast(msg); TV.editing = null; T.refresh(TV.month); }
   function mount(el) {
@@ -270,7 +281,7 @@
       finally { PV.saving = false; if (A.S.data) A.render(); }
     });
 
-    el.querySelector('#t-country').addEventListener('change', (e) => { TV.country = e.target.value; TV.editing = null; T.ensure(TV.month, false, TV.country); A.render(); });
+    el.querySelector('#t-country')?.addEventListener('change', (e) => { TV.country = e.target.value; TV.editing = null; T.ensure(TV.month, false, TV.country); A.render(); });
     el.querySelector('#t-file').addEventListener('change', async (e) => {
       const file = e.target.files[0]; if (!file) return;
       try {

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Think4Ever LATAM Growth dashboard">
-  <title>Overview · LATAM Growth</title>
+  <meta name="description" content="Think4Ever Growth dashboard">
+  <title>Overview · Growth</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -16,17 +16,20 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Dashboard navigation">
-      <div class="logo-row"><span class="logo-mark"><i class="fa-solid fa-chart-line"></i></span><span class="logo-name">LATAM <span>Growth</span></span></div>
+      <div class="logo-row"><span class="logo-mark"><i class="fa-solid fa-chart-line"></i></span><span class="logo-name">Think4Ever <span>Growth</span></span></div>
       <div class="nav-section-label">Dashboards</div>
       <button class="nav-item active" data-page="overview"><i class="fa-solid fa-table-cells"></i>Overview</button>
-      <button class="nav-item" data-page="executive"><i class="fa-solid fa-briefcase"></i>Executive</button>
-      <button class="nav-item" data-page="acquisition"><i class="fa-solid fa-globe"></i>Acquisition</button>
-      <button class="nav-item" data-page="conversion"><i class="fa-solid fa-filter"></i>Conversion</button>
-      <button class="nav-item" data-page="form"><i class="fa-solid fa-pen-to-square"></i>Sign-up form</button>
-      <button class="nav-item" data-page="product"><i class="fa-solid fa-cubes"></i>Product usage</button>
-      <button class="nav-item" data-page="social"><i class="fa-solid fa-bullhorn"></i>Social and Paid</button>
-      <button class="nav-item" data-page="landing"><i class="fa-solid fa-mobile-screen"></i>Landing</button>
-      <button class="nav-item" data-page="targets"><i class="fa-solid fa-bullseye"></i>Targets</button>
+      <div class="nav-section-label">Campaigns</div>
+      <!-- One folding group per campaign (LATAM, Rocket, Lovable), drawn by js/router.js from js/channels.js CAMPAIGNS. -->
+      <div id="nav-campaigns"></div>
+      <div class="nav-section-label">Programs</div>
+      <!-- Developer Program (2026-12-08, called Early Builders until the same day): the Developer Network program, brought in from its own dashboard. js/views/earlyBuilders.js. -->
+      <details class="nav-group" data-program="eb"><summary class="nav-item nav-group-head"><i class="fa-solid fa-seedling"></i><span class="nav-group-name">Developer Program</span><i class="fa-solid fa-chevron-right nav-caret" aria-hidden="true"></i></summary><div class="nav-group-items">
+        <button class="nav-item nav-sub" data-page="eb-overview"><i class="fa-solid fa-bullseye"></i>Overview</button>
+        <button class="nav-item nav-sub" data-page="eb-enrollment"><i class="fa-solid fa-filter"></i>Enrollment</button>
+        <button class="nav-item nav-sub" data-page="eb-emails"><i class="fa-solid fa-envelope"></i>Emails</button>
+        <button class="nav-item nav-sub" data-page="eb-builders"><i class="fa-solid fa-users"></i>Builders</button>
+      </div></details>
       <div class="nav-section-label">Operate</div>
       <button class="nav-item" data-page="ads"><i class="fa-solid fa-rectangle-ad"></i>Ad loader</button>
       <div class="nav-section-label">Data</div>
@@ -41,15 +44,36 @@
     <div class="page-main">
       <header class="topbar">
         <button type="button" class="icon-btn nav-toggle" id="nav-toggle" aria-label="Open navigation"><i class="fa-solid fa-bars"></i></button>
-        <div class="top-title"><div class="top-eyebrow">LATAM Growth Dashboard</div><h1 class="page-title" id="page-title">Overview</h1></div>
+        <div class="top-title"><div class="top-eyebrow">Growth Dashboard</div><h1 class="page-title" id="page-title">Overview</h1></div>
+        <!-- Filters (2026-12-07): each control has a visible name and a help line. The help shows as a tooltip on a
+             computer and under the control on a phone, where the filters fold behind a one-line summary. -->
         <div class="top-actions">
-          <label class="range-field month-field">Month <select id="month-pick" aria-label="Month"></select></label>
-          <label class="range-field">From <input type="date" id="range-from" aria-label="Report from"></label>
-          <label class="range-field">To <input type="date" id="range-to" aria-label="Report to"></label>
-          <select class="period-filter" id="period" aria-label="Group by"><option value="day">Daily</option><option value="week" selected>Weekly</option><option value="biweek">Bi-weekly</option><option value="month">Monthly</option><option value="quarter">Quarterly</option><option value="year">Yearly</option></select>
-          <label class="check-chip"><input type="checkbox" id="ex-int" checked>Exclude internal tests</label>
+          <button type="button" class="filter-toggle" id="filter-toggle" aria-expanded="false" aria-controls="filters"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span id="filter-summary">Filters</span><i class="fa-solid fa-chevron-down filter-caret" aria-hidden="true"></i></button>
+          <div class="filters" id="filters" role="group" aria-label="Filters">
+            <div class="filter-field month-field">
+              <label class="filter-label" for="month-pick">Month</label>
+              <select id="month-pick" aria-describedby="help-month"></select>
+              <small class="filter-help" id="help-month">Sets the month for goals and targets, and sets the dates to that whole month.</small>
+            </div>
+            <div class="filter-field range-field" id="range-field" role="group" aria-labelledby="range-label">
+              <span class="filter-label" id="range-label">Dates</span>
+              <span class="range-pair"><input type="date" id="range-from" aria-label="From" aria-describedby="help-range"><span class="range-sep">to</span><input type="date" id="range-to" aria-label="To" aria-describedby="help-range"><button type="button" class="range-reset" id="range-reset" hidden><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Whole month</button></span>
+              <small class="filter-help" id="help-range">Change the days to see part of the month or other dates. Goals still use the month.</small>
+            </div>
+            <div class="filter-field grain-field">
+              <label class="filter-label" for="period">Group by</label>
+              <select class="period-filter" id="period" aria-describedby="help-grain"><option value="day">Daily</option><option value="week" selected>Weekly</option><option value="biweek">Bi-weekly</option><option value="month">Monthly</option><option value="quarter">Quarterly</option><option value="year">Yearly</option></select>
+              <small class="filter-help" id="help-grain">Sets the bar size of the charts. On Overview it also sets the funnel window: Daily is the end date, Weekly the last 7 days, Bi-weekly the last 14, Monthly all the dates, Quarterly the last 3 months and Yearly everything since launch.</small>
+            </div>
+            <div class="filter-field test-field">
+              <label class="check-chip"><input type="checkbox" id="ex-int" checked aria-describedby="help-tests">Exclude internal tests</label>
+              <small class="filter-help" id="help-tests">Leaves think4ever team and QA accounts out of the HubSpot and PostHog numbers. GA4 traffic still includes them because GA4 can't tell them apart. The monthly goal always leaves them out.</small>
+            </div>
+          </div>
+        </div>
+        <div class="top-tools">
           <button type="button" class="icon-btn" id="theme-btn" aria-label="Switch theme"><i class="fa-solid fa-circle-half-stroke"></i></button>
-          <button type="button" class="btn btn-secondary" id="logout-btn"><i class="fa-solid fa-right-from-bracket"></i>Sign out</button>
+          <button type="button" class="btn btn-secondary" id="logout-btn" aria-label="Sign out"><i class="fa-solid fa-right-from-bracket"></i><span class="btn-label">Sign out</span></button>
         </div>
       </header>
       <main class="page-inner" id="view" tabindex="-1"><section class="card">Loading dashboard…</section></main>
@@ -76,11 +100,14 @@
   <script src="js/views/executive.js"></script>
   <script src="js/views/acquisition.js"></script>
   <script src="js/views/conversion.js"></script>
-  <script src="js/views/form.js"></script>
   <script src="js/views/product.js"></script>
   <script src="js/views/social.js"></script>
   <script src="js/views/landing.js"></script>
+  <script src="js/views/pages.js"></script>
   <script src="js/views/targets.js"></script>
+  <script src="js/views/campaign.js"></script>
+  <script src="js/views/campaignGeo.js"></script>
+  <script src="js/views/earlyBuilders.js"></script>
   <script src="js/views/ads.js"></script>
   <script src="js/views/sources.js"></script>
   <script src="js/views/csv.js"></script>

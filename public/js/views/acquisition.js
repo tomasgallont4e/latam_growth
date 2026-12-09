@@ -10,7 +10,81 @@
   // landing's first-touch cookie script went live on 2026-11-06 (KB, medicion-flujo-registro-con-intencion).
   // Accounts before it carry no UTM, so every split by UTM starts here.
   const ATTRIBUTION_FROM = '2026-11-06';
+  // First day of the Rocket.new Google Search campaign (from-rocket-search-en), shown in its own paid funnel row.
+  const ROCKET_FROM = '2026-12-03';
   const sum = (rows, f) => rows.reduce((s, r) => s + (f ? f(r) : r.people), 0);
+
+  // Results by piece (asked by Publicidad in the 2026-12-04 meeting): each utm_content, the asset id in the UTM convention,
+  // with its GA4 sessions and the accounts and verified people whose first touch carried it, in the attribution window.
+  // Acquisition lists every piece in a table of its own, so the campaign table keeps its totals. Each campaign's
+  // Social and Paid tab (views/campaign.js) lists the pieces of that campaign (keep) with a campaign filter (filter: { key, all }; the
+  // choice is kept in A.store under key). GA4 and PostHog rows are matched on the four UTM values, case ignored; they are
+  // never linked person by person.
+  const PIECES_SHOWN = 30;
+  // GA4 fills missing values with its own labels in brackets ((not set), (direct), (organic), (referral)), never a UTM.
+  const realUtm = (v) => { const s = String(v == null ? '' : v).trim(); return !!s && !/^\(.*\)$/.test(s); };
+  const lowUtm = (v) => String(v == null || v === '' ? '(not set)' : v).trim().toLowerCase();
+  A.piecesCard = ({ from, to, keep = () => true, scope = '', note = '', filter = null, expected = [] } = {}) => {
+    const U = A.ui, D = A.D, S = A.S, CH = A.channels;
+    const title = 'Results by piece (utm_content)';
+    const aFrom = from > ATTRIBUTION_FROM ? from : ATTRIBUTION_FROM;
+    if (aFrom > to) return U.card({ title, body: U.empty('Attribution not recorded yet', `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}; pick a range that reaches it`) });
+    const aWin = U.win(aFrom, to);
+    const attrNote = from < ATTRIBUTION_FROM ? `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}; earlier accounts are left out of this split.` : '';
+    const acc = D.accountsByUtm(aFrom, to), ver = D.verifiedByUtm(aFrom, to);
+    const gaReady = !!D.snap('ga4', 'utm_attribution');
+    const use = (r) => keep(r) && !(S.exInt && (CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign }) || CH.isTestPiece(r.content)));
+    const gaRows = D.utmRows(aFrom, to).filter(use), accRows = (acc || []).filter(use), verRows = (ver || []).filter(use);
+    // The filter picks one campaign among the rows kept, case ignored; a stored choice that is not there shows them all.
+    let pick = '', select = '';
+    if (filter) {
+      const names = new Map();
+      for (const r of [...gaRows, ...accRows, ...verRows, ...expected]) if (realUtm(r.campaign) && !names.has(lowUtm(r.campaign))) names.set(lowUtm(r.campaign), String(r.campaign).trim());
+      const stored = String(A.store(filter.key) || '').trim().toLowerCase();
+      pick = names.has(stored) ? stored : '';
+      if (names.size) {
+        select = `<div class="form-row"><label class="field"><span>Campaign</span><select data-pieces-filter="${U.esc(filter.key)}" aria-label="Campaign"><option value="">${U.esc(filter.all || 'All campaigns')}</option>`
+          + [...names].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `<option value="${U.esc(k)}"${k === pick ? ' selected' : ''}>${U.esc(v)}</option>`).join('')
+          + '</select></label></div>';
+      }
+    }
+    const inPick = (r) => !pick || lowUtm(r.campaign) === pick;
+    const pieceKey = (r) => [r.content, r.campaign, r.source, r.medium].map(lowUtm).join('\u0001');
+    const pieceMap = new Map();
+    const pieceOf = (r) => {
+      const k = pieceKey(r);
+      if (!pieceMap.has(k)) pieceMap.set(k, { content: r.content, campaign: r.campaign, source: r.source, medium: r.medium, sessions: 0, engaged: 0, accounts: 0, verified: 0, timed: 0, seconds: 0 });
+      return pieceMap.get(k);
+    };
+    // Pieces the campaign set up (CAMPAIGNS pieces) show at 0 until their first visit or account.
+    const setUp = new Set();
+    for (const e of expected) if (inPick(e)) { pieceOf(e); setUp.add(pieceKey(e)); }
+    let noPieceSessions = 0, noPieceAccounts = 0;
+    for (const r of gaRows) {
+      if (!inPick(r)) continue;
+      // timed / seconds: the sessions that carry GA4 session duration and its total, for the average time on site
+      // (added 2026-12-07; rows synced before that have no duration and are left out of the average, not read as 0).
+      if (realUtm(r.content)) { const o = pieceOf(r); o.sessions += Number(r.sessions) || 0; o.engaged += Number(r.engaged_sessions) || 0; if (r.duration_seconds != null) { o.timed += Number(r.sessions) || 0; o.seconds += Number(r.duration_seconds) || 0; } } else if (realUtm(r.campaign)) noPieceSessions += Number(r.sessions) || 0;
+    }
+    for (const r of accRows) { if (!inPick(r)) continue; if (realUtm(r.content)) pieceOf(r).accounts += r.people; else if (realUtm(r.campaign)) noPieceAccounts += r.people; }
+    for (const r of verRows) if (inPick(r) && realUtm(r.content)) pieceOf(r).verified += r.people;
+    const pieceRows = [...pieceMap.values()].sort((a, b) => b.accounts - a.accounts || b.verified - a.verified || b.sessions - a.sessions || String(a.content).localeCompare(String(b.content)));
+    const dash = '<span class="text-muted">–</span>';
+    const cut = (() => { const c = D.utmCoverage(); return c ? c.truncated : false; })();
+    const piecesNote = `<p class="card-note">${note ? `${U.esc(note)} ` : ''}Each row is one utm_content (the piece or asset id) with its campaign, source and medium. GA4 sessions and engagement count visits that entered with that UTM; accounts and verified people come from PostHog, by each account's first-touch UTM (verified in the same days, like the tables above). The two sources are matched on the four UTM values, case ignored, not person by person, so accounts ÷ sessions compares totals. A piece with accounts but no GA4 sessions most likely lost its UTM before GA4 read it, or GA4 has not synced it yet.${S.exInt ? ' Tests are left out by the same rule as the rest of the dashboard, and so are pieces whose utm_content starts with qa-, test- or prueba-.' : ''} Rows with a campaign but no utm_content are not listed: ${gaReady ? `${U.fmt(noPieceSessions)} GA4 sessions` : 'GA4 sessions not loaded'} and ${acc ? `${U.fmt(noPieceAccounts)} accounts` : 'accounts not synced yet'}.${pieceRows.length > PIECES_SHOWN ? ` Top ${PIECES_SHOWN} of ${U.fmt(pieceRows.length)} pieces, by accounts.` : ''}${cut ? ' The GA4 report reached its row limit, so the oldest detail may be missing.' : ''} ${attrNote}</p>`;
+    return U.card({ cls: 'pieces', title: `${title} · ${aWin}`, sub: `${U.fmt(pieceRows.length)} ${pieceRows.length === 1 ? 'piece' : 'pieces'}${scope ? ` · ${U.esc(scope)}` : ''} · GA4 sessions, then PostHog first-touch accounts and verified people · ${aWin}`, right: U.srcPill('ga4', 'utm_content'),
+      body: !gaReady && !acc ? U.empty('Waiting for GA4 and PostHog', 'Pieces appear after the next GA4 and PostHog sync.') : pieceRows.length ? select + U.table([
+        { t: 'Piece (utm_content)', f: (r) => { const p = D.persona(r.content); return `<code>${U.esc(r.content)}</code>${p ? ` ${U.pill('info', p)}` : ''}${setUp.has(pieceKey(r)) && !r.sessions && !r.accounts ? ` ${U.pill('neutral', 'set up · no visits yet')}` : ''}`; } },
+        { t: 'Campaign', f: (r) => `<code>${U.esc(r.campaign)}</code>` },
+        { t: 'Source / medium', f: (r) => `${U.esc(r.source)} / ${U.esc(r.medium)}` },
+        { t: 'GA4 sessions', num: 1, f: (r) => (gaReady ? U.fmt(r.sessions) : dash) },
+        { t: 'Engagement', num: 1, f: (r) => (gaReady && r.sessions ? U.pct(r.engaged / r.sessions) : dash) },
+        { t: 'Accounts', num: 1, f: (r) => (acc ? U.fmt(r.accounts) : dash) },
+        { t: 'Accounts ÷ sessions', num: 1, f: (r) => (acc && gaReady && r.sessions ? U.pct(r.accounts / r.sessions) : dash) },
+        { t: 'Verified', num: 1, f: (r) => (ver ? U.fmt(r.verified) : dash) },
+        { t: 'Avg. time on site', num: 1, f: (r) => (gaReady && r.timed ? U.duration(r.seconds / r.timed) : dash) },
+      ], [...pieceRows.slice(0, PIECES_SHOWN), ...pieceRows.slice(PIECES_SHOWN).filter((r) => setUp.has(pieceKey(r)))]) + piecesNote : select + U.empty('No piece with a utm_content in these dates', `Pieces show here when a visit or an account carries utm_content. ${attrNote}`) });
+  };
 
   function acquired(U, C, D, S) {
     const CH = A.channels, P = A.paid;
@@ -25,9 +99,12 @@
         U.kpi({ label: 'Spend per paid account', source: 'Ads · PostHog', awaiting: 'PostHog' }),
       ]));
     }
-    const total = D.sum('posthog', 'ph_accounts', external, S.from, S.to);
+    // LATAM only (2026-12-08): the accounts whose first-touch campaign is Rocket, Lovable or Anything.com are in their own sections.
+    const otherUtm = (r) => r.dim === 'utm' && A.channels.isOtherCampaign(String(r.dim_value || '').split('|')[2]);
+    const latamAccounts = (from, to) => D.sum('posthog', 'ph_accounts', external, from, to) - D.sum('posthog', 'ph_accounts_utm', otherUtm, from, to);
+    const total = latamAccounts(S.from, S.to);
     const cmp = D.completeBucketComparison();
-    const inBucket = (p) => (p && D.covered('posthog', 'account_coverage', p.from, p.to) ? D.sum('posthog', 'ph_accounts', external, p.from, p.to) : null);
+    const inBucket = (p) => (p && D.covered('posthog', 'account_coverage', p.from, p.to) ? latamAccounts(p.from, p.to) : null);
     const cmpLabel = cmp ? `Latest complete ${grain.toLowerCase()}: ${cmp.current.label} vs ${cmp.previous.label}` : `No two complete ${grain.toLowerCase()} buckets since launch`;
     const now = cmp ? inBucket(cmp.current) : null, before = cmp ? inBucket(cmp.previous) : null;
 
@@ -42,14 +119,19 @@
     const attrOk = aFrom <= aTo;
     const aWin = U.win(aFrom, aTo);
     const attrNote = S.from < ATTRIBUTION_FROM ? `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}; earlier accounts are left out of this split.` : '';
-    const acc = attrOk ? D.accountsByUtm(aFrom, aTo) : null;
-    const ver = attrOk ? D.verifiedByUtm(aFrom, aTo) : null;
+    const latamOnly = (rows) => (rows ? rows.filter((r) => !A.channels.isOtherCampaign(r.campaign)) : rows);
+    const acc = attrOk ? latamOnly(D.accountsByUtm(aFrom, aTo)) : null;
+    const ver = attrOk ? latamOnly(D.verifiedByUtm(aFrom, aTo)) : null;
     const utmPending = attrOk ? 'Waiting for the next PostHog sync (accounts by first-touch UTM)' : `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}; pick a range that reaches it`;
     const accAll = acc ? sum(acc) : null;
     const tagged = (r) => CH.classify(r) !== 'none';
     const withUtm = acc ? sum(acc.filter(tagged)) : null;
     const paid = acc ? sum(acc.filter((r) => P.paidMedium(r.medium))) : null;
-    const byPlatform = (rows, key) => (rows ? sum(rows.filter((r) => P.platform(r.source, r.medium) === key)) : null);
+    // Rocket.new Google Search (google / cpc with a from-rocket… campaign) runs worldwide and its spend is read apart
+    // (google_ads_rocket, lib/latamScope.js), so its accounts are left out of LATAM Google Ads and shown in their own row.
+    const ROCKET = 'google_ads_rocket';
+    const platformOf = (r) => { const k = P.platform(r.source, r.medium); return k && CH.isOtherCampaign(r.campaign) ? `${k}_${CH.campaignKey(r.campaign)}` : k; };
+    const byPlatform = (rows, key) => (rows ? sum(rows.filter((r) => platformOf(r) === key)) : null);
     const platforms = C.PLATFORMS.map((p) => ({ ...p, spend: attrOk ? D.paidStats(p.key, aFrom, aTo).spend : null, accounts: byPlatform(acc, p.key), verified: byPlatform(ver, p.key) }));
     // A platform with spend but no account carrying its UTM most likely runs ads without UTMs: its spend is left
     // out of spend per account and named, so it never reads as "the platform brings no one".
@@ -81,6 +163,7 @@
 
     // By channel: Overview's channel split, with how many people verified in the same days.
     const origin = attrOk ? D.accountsByOrigin(aFrom, aTo) : null, originVer = attrOk ? D.verifiedByOrigin(aFrom, aTo) : null;
+    if (origin) for (const c of CH.CAMPAIGNS) if (c.utm) { delete origin[c.key]; if (originVer) delete originVer[c.key]; }
     const originTotal = origin ? Object.values(origin).reduce((s, v) => s + v, 0) : 0;
     const originRows = origin ? CH.CHANNELS.map((c) => ({ key: c.key, name: c.label, accounts: origin[c.key] || 0, verified: originVer ? originVer[c.key] || 0 : null }))
       .filter((r) => r.accounts || r.verified).sort((a, b) => b.accounts - a.accounts) : [];
@@ -139,6 +222,18 @@
       const add = (k) => (funnelRows.some((r) => r[k] != null) ? funnelRows.reduce((s, r) => s + (r[k] || 0), 0) : null);
       funnelRows.push({ name: 'All paid', color: 'transparent', total: true, ...Object.fromEntries(['spend', 'impressions', 'clicks', 'sessions', 'forms', 'accounts', 'verified'].map((k) => [k, add(k)])) });
     }
+    // Rocket below the total and never added to it. With Google Ads connected, no Rocket row in the dates means zero.
+    const rocketAccounts = byPlatform(acc, ROCKET), rocketVerified = byPlatform(ver, ROCKET);
+    const rs = attrOk ? D.paidStats(ROCKET, aFrom, aTo) : null;
+    const googleOn = D.has('google_ads', 'ad_spend') || D.has(ROCKET, 'ad_spend');
+    const zeroIfOn = (v) => (v == null && googleOn ? 0 : v);
+    // Since 2026-12-08 Rocket, Lovable and Anything.com have their own sections, so LATAM Acquisition no longer lists them.
+    const showRocket = false && rs && aTo >= ROCKET_FROM;
+    if (showRocket) {
+      const gColor = (C.PLATFORMS.find((p) => p.key === 'google_ads') || {}).color || 'transparent';
+      funnelRows.push({ key: ROCKET, name: 'Rocket · Google Search (outside LATAM)', color: gColor, spend: zeroIfOn(rs.spend), impressions: zeroIfOn(rs.impressions), clicks: zeroIfOn(rs.clicks), sessions: rs.sessions, forms: null, accounts: rocketAccounts, verified: rocketVerified });
+    }
+    const rocketNote = showRocket ? ' Rocket · Google Search: the Rocket.new campaigns on the same Google Ads account (campaign starting from-rocket, google / cpc), which run worldwide. They are shown apart, not added to All paid or to LATAM spend, and the Google Ads row leaves out their sessions and accounts. Google Ads reports with a few hours of delay and syncs every 6 hours.' : attrOk ? ' Rocket, Lovable and Anything.com campaigns (from-rocket…, from-lovable…, from-anything…) run on the same ad accounts and are left out of every row here: they have their own sections in the menu.' : '';
     const n = (v) => (v == null ? '<span class="text-muted">–</span>' : U.fmt(v));
     const rate = (a, b, digits) => (a == null || !b ? '–' : U.pct(a / b, digits));
     const T = C.STEP_TARGETS;
@@ -155,7 +250,7 @@
       { t: 'Per account', num: 1, f: (r) => (isUntracked(r) ? '–' : r.spend == null || r.accounts == null ? '–' : r.accounts ? U.money(P.cost(r.total ? spendTracked : r.spend, r.accounts)) : '<span class="text-muted">No accounts</span>') },
       { t: 'Per verified', num: 1, f: (r) => (isUntracked(r) ? '–' : r.spend == null || r.verified == null ? '–' : r.verified ? U.money(P.cost(r.total ? spendTracked : r.spend, r.verified)) : '<span class="text-muted">None verified</span>') },
       { t: 'HubSpot forms · separate path', num: 1, f: (r) => n(r.forms) },
-    ], funnelRows) + `<p class="card-note">${untrackedNote ? `<b>${U.esc(untrackedNote)}</b> ` : ''}Impressions and clicks from each ad platform (Meta counts link clicks); landing sessions from GA4 by paid UTM; accounts and verified people from PostHog first-touch UTMs. The sources are not linked person by person, so each rate compares totals. CTR and click → session use Overview's targets for the same steps. HubSpot forms are a separate path, not a step between sessions and accounts: the landing registers with an email and a 6-digit code without HubSpot. Spend in US dollars, converted at sync; a paid sign-up that lost its UTM is not counted, so spend per account is an upper bound. ${attrNote}</p>` });
+    ], funnelRows) + `<p class="card-note">${untrackedNote ? `<b>${U.esc(untrackedNote)}</b> ` : ''}Impressions and clicks from each ad platform (Meta counts link clicks); landing sessions from GA4 by paid UTM; accounts and verified people from PostHog first-touch UTMs. The sources are not linked person by person, so each rate compares totals. CTR and click → session use Overview's targets for the same steps. HubSpot forms are a separate path, not a step between sessions and accounts: the landing registers with an email and a 6-digit code without HubSpot. Spend in US dollars, converted at sync; a paid sign-up that lost its UTM is not counted, so spend per account is an upper bound.${rocketNote} ${attrNote}</p>` });
 
     // By campaign: accounts and verified people per source / medium / campaign (utm_content summed).
     const campKey = (r) => [r.campaign, r.source, r.medium].join('\u0001');
@@ -174,10 +269,14 @@
         + `<p class="card-note">${U.fmt(accAll - withUtm)} accounts have no first-touch UTM and are not listed. Counted from each account's own first-touch UTM in PostHog; Executive's campaign funnel splits a different population (external people on approved hosts, matched to HubSpot forms), so its per-campaign numbers can differ. ${attrNote}</p>`
         : U.empty('No accounts with a UTM in this period') });
 
+    // Results by piece: every utm_content (A.piecesCard, above; the Rocket tab reuses it for its campaigns).
+    const pieces = A.piecesCard({ from: S.from, to: S.to, keep: (r) => !A.channels.isOtherCampaign(r.campaign) });
+
     return U.section('Users acquired', `${U.win(S.from, S.to)} · accounts created in the platform (PostHog), internal excluded · splits by UTM from ${U.dshort(ATTRIBUTION_FROM)} · change compares the latest two complete ${grain.toLowerCase()} buckets since launch`, kpis)
       + `<section class="section grid-2">${byChannel}${byCountry}</section>`
       + `<section class="section">${paidFunnel}</section>`
-      + `<section class="section grid-2">${byPersona}${campaigns}</section>`;
+      + `<section class="section grid-2">${byPersona}${campaigns}</section>`
+      + `<section class="section">${pieces}</section>`;
   }
 
   function render() {
@@ -251,6 +350,30 @@
     const daily = D.rollChannels(rawDaily);
     const chart = U.card({ cls: 'chart-card', title: `${grain} GA4 sessions by channel`, sub: `One bar per ${D.grainBar()} · ${U.win(S.from, S.to)}`, body: C.stacked({ dates: ticks, keys: C.CHANNELS, value: (d, i) => (daily[d] || [])[i] || 0, label: `${grain} GA4 sessions by channel` })
       + '<p class="card-note">GA4 attributes sessions to the channel that started each session. This report does not contain new users by first-user channel, so that attribution is not inferred.</p>' });
+
+    // Rocket landing (go.think4ever.com/rocket and /rocket/es): every GA4 session that entered there, whatever its UTM,
+    // and whether its campaign counts in the Rocket channel (from-rocket…). Accounts cannot be split by entry page: the
+    // sign-up keeps the UTM, not the page. Added 2026-12-03 (Research).
+    const CH = A.channels;
+    const isRocketPage = (p) => /^\/rocket(\/es)?\/?$/i.test(D.path(p));
+    const landingRows = D.utmRows().filter((r) => isRocketPage(r.landing_page) && !(S.exInt && CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign })));
+    const landingSum = (rows) => rows.reduce((s, r) => s + (Number(r.sessions) || 0), 0);
+    const lTotal = landingSum(landingRows), lEs = landingSum(landingRows.filter((r) => /\/es\/?$/i.test(D.path(r.landing_page))));
+    const lRows = D.group(landingRows, (r) => [r.source, r.medium, r.campaign].join('\u0001'), ['sessions', 'engaged_sessions', 'key_events'])
+      .map((r) => { const [source, medium, campaign] = r.key.split('\u0001'); return { ...r, source, medium, campaign, rocket: CH.isRocketCampaign(campaign) }; })
+      .sort((a, b) => (b.rocket - a.rocket) || (b.sessions - a.sessions));
+    const lRocket = lRows.filter((r) => r.rocket).reduce((s, r) => s + r.sessions, 0);
+    const landingCut = (() => { const c = D.utmCoverage(); return c ? c.truncated : false; })();
+    const rocketLanding = U.card({ title: 'Rocket landing · /rocket and /rocket/es', right: U.srcPill('ga4', 'entry page'),
+      sub: lTotal ? `${U.fmt(lTotal)} sessions · ${U.fmt(lRocket)} with a from-rocket campaign (Rocket channel) · ${U.fmt(lTotal - lRocket)} with no UTM or another campaign · /rocket ${U.fmt(lTotal - lEs)} · /rocket/es ${U.fmt(lEs)} · ${U.win(S.from, S.to)}` : U.win(S.from, S.to),
+      body: !D.snap('ga4', 'utm_attribution') ? U.awaiting('ga4') : !lRows.length ? U.empty('No sessions on /rocket in these dates', 'The landing went live on Dec 2, 2026.') : U.table([
+        { t: 'Source / medium', f: (r) => `${U.esc(r.source)} / ${U.esc(r.medium)}` },
+        { t: 'Campaign', f: (r) => `<code>${U.esc(r.campaign)}</code>` },
+        { t: 'Rocket channel', f: (r) => (r.rocket ? U.pill('info', 'Yes') : '<span class="text-muted">No</span>') },
+        { t: 'Sessions', num: 1, f: (r) => U.fmt(r.sessions) },
+        { t: 'Engagement', num: 1, f: (r) => U.pct(r.sessions ? r.engaged_sessions / r.sessions : null) },
+        { t: 'Key events', num: 1, f: (r) => U.fmt(r.key_events) },
+      ], lRows.slice(0, 30)) + `<p class="card-note">Every GA4 session that entered on go.think4ever.com/rocket or /rocket/es, whatever its UTM${S.exInt ? ', tests excluded' : ''}. Only campaigns starting with from-rocket count in the Rocket channel; the rest count under their own campaign, or No UTM. Accounts cannot be split by entry page, because the sign-up keeps the UTM and not the page. The landing's Continue with Google button carries utm_campaign=from-rocket, so its sign-ups count as Rocket whatever the visit's origin.${lRows.length > 30 ? ` Top 30 of ${U.fmt(lRows.length)} rows.` : ''}${landingCut ? ' The GA4 report reached its row limit, so the oldest detail may be missing.' : ''}</p>` });
 
     // Collapsed detail tables
     const utmSnap = D.snap('ga4', 'utm_attribution'), utmRows = D.utmRows(), utmCov = D.utmCoverage();
