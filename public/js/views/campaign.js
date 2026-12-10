@@ -55,6 +55,8 @@
     { key: 'community', name: 'Developer communities (dev.to, Indie Hackers, Discord, Hacker News)', type: 'Organic' },
     { key: 'email', name: 'Emails (HubSpot, organizers)', type: 'Email' },
     { key: 'directory', name: 'Directories', type: 'Organic' },
+    // The buttons of think4ever's own blog guides (utm_source think4ever-blog, Anything.com sheet of 2026-12-10).
+    { key: 'blog', name: 'Think4ever blog', type: 'Organic' },
     { key: 'campaign_only', name: 'Campaign only (landing Google button, older links)', type: '–' },
     { key: 'other', name: 'Other links', type: '–' },
   ];
@@ -74,6 +76,7 @@
     if (/^(email|organizer|newsletter)$/.test(m) || /^(email|hs_email|hs_automation)$/.test(s)) return 'email';
     if (m === 'community' || /^(devto|dev\.to|indiehackers|indie[-_]hackers|discord|hackernews|hacker[-_]news|hn|news\.ycombinator\.com)$/.test(s)) return 'community';
     if (m === 'directory' || /^(g2|saashub|producthunt|alternativeto)$/.test(s)) return 'directory';
+    if (/^(think4ever[-_]?blog|blog)$/.test(s)) return 'blog';
     return 'other';
   }
   // The campaign of the tab (router.js sets A.S.campaign); Rocket when a view is drawn without one.

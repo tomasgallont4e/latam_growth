@@ -52,3 +52,65 @@ test('the campaign map puts every ad campaign of the last 3 days under the secti
   assert.match(lines.find((l) => l.includes(' linkedin_ads:')), /no campaign rows/);
   assert.ok(lines.every((l) => !/@/.test(l)), 'no emails in the log');
 });
+
+test('the campaign map lines up ad clicks, GA4 sessions and PostHog accounts by utm_campaign', () => {
+  const metrics = [
+    m('meta', 'ad_clicks', '2026-12-10', 'campaign', 'launch_meta_co_202612', 100),
+    m('posthog', 'ph_accounts_utm', '2026-12-10', 'utm', 'ig|paid_social|launch_meta_co_202612|feed_02', 4),
+    m('posthog', 'ph_accounts_utm', '2026-12-10', 'utm', 'fb|paid_social|launch_meta_co_202612|feed_01', 1),
+  ];
+  const ga = (campaign, source, medium, content, landing_page, sessions, date = '2026-12-10') => ({ date, source, medium, campaign, content, landing_page, city: 'Bogota', sessions });
+  const snapshots = [
+    { source: 'ga4', key: 'utm_attribution', rows: [
+      ga('launch_meta_co_202612', 'ig', 'paid_social', 'feed_02', '/latam?utm_source=ig', 60),
+      ga('launch_meta_co_202612', 'fb', 'paid_social', 'feed_01', '/latam', 20),
+      ga('(referral)', 'l.instagram.com', 'referral', '(not set)', '/latam', 5),
+      ga('(direct)', '(direct)', '(none)', '(not set)', '/', 50),
+      ga('launch_meta_co_202612', 'ig', 'paid_social', 'feed_02', '/latam', 99, '2026-12-01'),
+    ] },
+    { source: 'ga4', key: 'utm_attribution_2', rows: [ga('from-anything', 'x', 'social', 'x-company-1210', '/anything', 3)] },
+  ];
+  const map = campaignMap({ metrics, snapshots, today: '2026-12-10' });
+  assert.equal(map.gaCampaigns.launch_meta_co_202612.sessions, 80, 'two parts read, older days left out');
+  assert.equal(map.gaCampaigns['from-anything'].sessions, 3);
+  assert.deepEqual(map.untagged, { '/latam l.instagram.com/referral': 5 }, 'only campaign landings without utm_campaign');
+  const lines = logLines(map);
+  assert.ok(lines.some((l) => l.includes('launch_meta_co_202612: 100 clicks -> 80 GA4 sessions -> 5 accounts')));
+  assert.ok(lines.some((l) => /GA4 sessions by utm_campaign: launch_meta_co_202612 = 80 \(ig\/paid_social 60, fb\/paid_social 20 \| pages \/latam 80 \| content feed_02 60, feed_01 20\)/.test(l)));
+  assert.ok(lines.some((l) => l.includes('launch_meta_co_202612|ig/paid_social|feed_02 4')));
+});
+
+test('the campaign map shows the URL each Google ad opens and what does not match the sheet', () => {
+  const snapshots = [
+    { source: 'google_ads', key: 'ads_config_account', rows: [{ auto_tagging: true, final_url_suffix: null }] },
+    { source: 'google_ads', key: 'ads_config', rows: [
+      { campaign_id: '1', campaign: 'launch_gmail_co_202612', status: 'ENABLED', final_url_suffix: 'utm_source=google&utm_medium=cpc&utm_campaign=launch_gmail_co_202612&utm_content=gmail_01' },
+      { campaign_id: '2', campaign: 'from-anything-search-en', status: 'PAUSED', final_url_suffix: 'utm_term={keyword}' },
+      { campaign_id: '3', campaign: 'launch_search_mx_202612', status: 'PAUSED', final_url_suffix: null },
+    ] },
+    { source: 'google_ads', key: 'ads_config_ads', rows: [
+      { campaign_id: '1', campaign: 'launch_gmail_co_202612', status: 'ENABLED', final_urls: ['https://go.think4ever.com/latam'] },
+      { campaign_id: '2', campaign: 'from-anything-search-en', status: 'ENABLED', final_urls: ['https://go.think4ever.com/anything?utm_source=google&utm_medium=cpc&utm_campaign=from-anything-search-en&utm_content=rsa-en-export'] },
+      { campaign_id: '2', campaign: 'from-anything-search-en', status: 'ENABLED', final_urls: ['https://go.think4ever.com/anything?utm_source=google&utm_medium=cpc&utm_campaign=from-anything-search-en&utm_content=rsa-en-export'] },
+      { campaign_id: '3', campaign: 'launch_search_mx_202612', status: 'ENABLED', final_urls: ['https://go.think4ever.com/latam?utm_source=google&utm_medium=cpc&utm_campaign=launch_search_co_202612'] },
+      { campaign_id: '3', campaign: 'launch_search_mx_202612', status: 'REMOVED', final_urls: ['https://example.com/'] },
+    ] },
+  ];
+  const map = campaignMap({ metrics: [], snapshots, today: '2026-12-10' });
+  const row = (c) => map.googleTracking.rows.filter((r) => r.campaign === c);
+  assert.equal(map.googleTracking.autoTagging, true);
+  assert.deepEqual(row('launch_gmail_co_202612').map((r) => [r.where, r.utm.content, r.issues]), [['go.think4ever.com/latam', 'gmail_01', []]], 'campaign suffix applied');
+  assert.deepEqual(row('from-anything-search-en').map((r) => [r.ads, r.utm.term, r.issues]), [[2, '{keyword}', []]], 'identical ads grouped');
+  assert.deepEqual(row('launch_search_mx_202612').map((r) => r.issues), [['utm_campaign launch_search_co_202612 differs from the campaign name']], 'removed ad left out');
+  const line = logLines(map).find((l) => l.includes('google_ads tracking'));
+  assert.match(line, /auto-tagging on/);
+  assert.match(line, /latam: launch_gmail_co_202612 \[ENABLED\] 1 ad -> go\.think4ever\.com\/latam utm google\/cpc\/launch_gmail_co_202612\/gmail_01 OK/);
+  assert.match(line, /CHECK: utm_campaign launch_search_co_202612 differs from the campaign name/);
+});
+
+test("Meta's unreplaced {{site_source_name}} macro still reads as Meta", () => {
+  const paid = require('../public/js/paid');
+  const channels = require('../public/js/channels');
+  assert.equal(paid.platform('{{site_source_name}}', 'paid_social'), 'meta');
+  assert.equal(channels.isMetaPaid({ source: '{{site_source_name}}', medium: 'paid_social' }), true);
+});

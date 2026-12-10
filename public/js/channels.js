@@ -28,7 +28,8 @@
   const PROGRAM_CAMPAIGN = 'early_builders_co_202611';
   // an, msg and th: Meta's {{site_source_name}} for Audience Network, Messenger and Threads (added 2026-12-07; the
   // accounts of the Rocket Meta campaign that arrived through Audience Network were showing under Other).
-  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads']);
+  // '{{site_source_name}}': Meta's macro left unreplaced (12 launch_meta_co_202612 visits on 2026-12-10).
+  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads', '{{site_source_name}}']);
   const META_MEDIUMS = new Set(['paid_social', 'paid-social', 'paid', 'cpc', 'ppc']);
 // Every Rocket campaign (one per language or network): from-rocket, from-rocket-search-en, from_rocket_search_es…
 const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
