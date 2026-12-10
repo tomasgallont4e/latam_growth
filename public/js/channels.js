@@ -41,6 +41,12 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // 2026-12-08) is the campaign that brings anything.com users over to Think4Ever, built like Lovable: same ad accounts,
   // start assumed the same day. It also takes from-createanything and /createanything (Anything's former name).
   // Reddit Ads (reddit_ads) added 2026-12-08 with from-rocket-reddit.
+  // Lovable also takes the Production-Readiness Report (campaign 2, for Lovable and Emergent builders, added 2026-12-09):
+  // Research's landing go.think4ever.com/ready and its checklist /ready/checklist, with every link tagged ready-lovable,
+  // ready-emergent, ready-rocket, ready-checklist or ready-report (exact, - or _) from any source and medium (reddit /
+  // post, email / organizer, x / reply…). It launches with Anything.com on 2026-12-10, with no paid media. from-lovable
+  // and /lovable stay for the links Special Services set up in HubSpot. utmLabel = how the tabs name a campaign's UTM
+  // rule when it is more than its prefix (prefix stays the name of its LinkedIn boosts: from-lovable-boost · …).
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
     { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
@@ -51,7 +57,9 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
         { content: 'image-en-continue', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
         { content: 'image-en-switch', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
       ] },
-    { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utm: /^from[-_]lovable([-_]|$)/, landing: /^\/lovable(\/es)?\/?$/i, landingLabel: '/lovable and /lovable/es',
+    { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utmLabel: 'ready- or from-lovable',
+      utm: /^(from[-_]lovable([-_]|$)|ready[-_](lovable|emergent|rocket|checklist|report)$)/,
+      landing: /^\/(ready(\/checklist)?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist and /lovable',
       sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' } },
     { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
       utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
@@ -67,7 +75,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
     { key: 'rocket', label: 'Rocket · from-rocket', rule: 'any source / medium with a campaign starting from-rocket (from-rocket, from-rocket-search-en, from-rocket-search-es, from_rocket…) · Rocket.new users: Google Search ads, Reddit ads (from-rocket-reddit), the /rocket landing, G2', group: 'general', platform: 'Google Ads' },
-    { key: 'lovable', label: 'Lovable · from-lovable', rule: 'any source / medium with a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…) · Lovable users: ads and the /lovable landing', group: 'general' },
+    { key: 'lovable', label: 'Lovable · ready- and from-lovable', rule: 'any source / medium with campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report (the Production-Readiness Report for Lovable and Emergent builders, the /ready landing, no paid media), or a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…, the /lovable landing)', group: 'general' },
     { key: 'anything', label: 'Anything.com · from-anything', rule: 'any source / medium with a campaign starting from-anything (from-anything, from-anything-search-en, from_anything, from-createanything…) · anything.com users moving to Think4Ever: ads and the /anything landing', group: 'general' },
     { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable or Anything.com', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },

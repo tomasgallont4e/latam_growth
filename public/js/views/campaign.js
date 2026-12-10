@@ -8,13 +8,15 @@
      Social       results by piece and the campaign's LinkedIn posts
      Landing      the campaign landing and its visitors by app
    Product usage, Pages and Targets are the LATAM views read for the campaign (A.S.campaign, set by router.js).
-   A campaign = utm_campaign starting with its prefix (from-rocket, from-lovable), wherever it comes from. Its ads run on
+   A campaign = utm_campaign starting with its prefix (from-rocket, from-lovable; Lovable also ready-…, channels.js utmLabel), wherever it comes from. Its ads run on
    the same ad accounts as Rocket: lib/latamScope.js moves their campaign rows to <platform>_<campaign> (google_ads_rocket,
    meta_lovable…), lib/connectors.js labels their GA4 paid sessions the same way, and none of it counts in LATAM.
    Accounts come from PostHog first-touch UTMs, the campaign setup from the read-only Google Ads snapshots (ads_config,
    ads_config_ads). The funnel is the Overview funnel (A.funnelKit, views/overview.js) read for the campaign only. */
 (function (A) {
   const ATTRIBUTION_FROM = '2026-11-06'; // first-touch UTMs reach PostHog from this day (views/acquisition.js)
+  // How the tab names the campaign's UTM rule: its prefix, or utmLabel when the rule is wider (Lovable: ready- or from-lovable).
+  const tagOf = (c) => c.utmLabel || c.prefix;
   // The paid platforms a campaign can run on, by the base source of its rows (CAMPAIGNS sources). parent = the stored
   // source, to tell "connected, no campaign row in the dates" (zero) from "not connected" (pending). network = the
   // funnel step 2 network (A.funnelKit.CAMPAIGNS). clicks = the click that means a click to the landing (Meta all-clicks
@@ -48,6 +50,10 @@
     { key: 'meta_organic', name: 'Instagram and Facebook posts', type: 'Organic' },
     { key: 'x', name: 'X posts', type: 'Organic' },
     { key: 'reddit', name: 'Reddit posts', type: 'Organic' },
+    // Added 2026-12-09 for the campaigns that live on communities and email (the readiness report under Lovable, Anything.com):
+    // their dev.to, Indie Hackers, Discord and Hacker News links and their emails were all landing in Other links.
+    { key: 'community', name: 'Developer communities (dev.to, Indie Hackers, Discord, Hacker News)', type: 'Organic' },
+    { key: 'email', name: 'Emails (HubSpot, organizers)', type: 'Email' },
     { key: 'directory', name: 'Directories', type: 'Organic' },
     { key: 'campaign_only', name: 'Campaign only (landing Google button, older links)', type: '–' },
     { key: 'other', name: 'Other links', type: '–' },
@@ -65,6 +71,8 @@
     if (/linkedin/.test(s)) return 'linkedin';
     if (/^(instagram|facebook|ig|fb|meta)$/.test(s)) return 'meta_organic';
     if (/^(x|twitter|t\.co)$/.test(s)) return 'x';
+    if (/^(email|organizer|newsletter)$/.test(m) || /^(email|hs_email|hs_automation)$/.test(s)) return 'email';
+    if (m === 'community' || /^(devto|dev\.to|indiehackers|indie[-_]hackers|discord|hackernews|hacker[-_]news|hn|news\.ycombinator\.com)$/.test(s)) return 'community';
     if (m === 'directory' || /^(g2|saashub|producthunt|alternativeto)$/.test(s)) return 'directory';
     return 'other';
   }
@@ -139,7 +147,7 @@
     const posts = campaignPosts(c, from, to);
     if (posts && posts.posts) imp.push({ label: 'LinkedIn page posts (organic)', network: 'LinkedIn', n: posts.impressions, organic: true });
     const impKnown = imp.filter((x) => x.n != null);
-    const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads · Reddit Ads'} · paid campaigns starting ${c.prefix} and ${c.name} LinkedIn page posts`;
+    const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads · Reddit Ads'} · paid campaigns starting ${tagOf(c)} and ${c.name} LinkedIn page posts`;
     if (impKnown.length) steps.push({ name: 'Impressions', src: impSrc, n: add(impKnown.map((x) => x.n)), parts: imp });
     else {
       const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions') || D.has(p.parent, 'ad_impressions')) ? 'Pending · daily sync limit reached' : 'No ad platform has reported';
@@ -171,7 +179,7 @@
     const pending = attrOk ? 'Waiting for the next PostHog sync; not zero' : `First-touch UTMs reach PostHog from ${U.dshort(ATTRIBUTION_FROM)}`;
     const mine = (r) => { const u = utmOf(r); return r.dim === 'utm' && CH.isCampaign(c.key, u.campaign) && !CH.isTest(u); };
     const people = (metric, coverage) => (attrOk && D.covered('posthog', coverage, aFrom, to) ? D.sum('posthog', metric, mine, aFrom, to) : null);
-    const tag = `first-touch campaign ${c.prefix}`;
+    const tag = `first-touch campaign ${tagOf(c)}`;
     steps.push({ name: 'Started sign-up', src: `PostHog · registration started or account created · External · ${tag}`, n: people('ph_signup_starts_utm', 'signup_start_utm_coverage'),
       landingStarts: landingStarts(c, from, to), note: pending });
     steps.push({ name: 'Accounts created', src: `PostHog · first account_created or $identify · External · ${tag}`, n: people('ph_accounts_utm', 'account_utm_coverage'), note: pending,
@@ -365,13 +373,13 @@
     const people = (rows) => (rows ? rows.reduce((s, r) => s + (Number(r.people) || 0), 0) : null);
     const sessionsOf = (rows) => rows.reduce((s, r) => s + (Number(r.sessions) || 0), 0);
     const startNote = to < c.start ? ` The ${c.name} campaign ${startWord(c)} on ${U.dshort(c.start)}: pick dates that reach that day.` : '';
-    const prefix = U.esc(c.prefix), landingLabel = U.esc(c.landingLabel);
+    const prefix = U.esc(tagOf(c)), landingLabel = U.esc(c.landingLabel);
     // LATAM reads like a campaign (2026-12-08: every LATAM tab is this layout with LATAM data). It owns no UTM prefix or
     // landing: it is everything Rocket, Lovable and Anything.com do not claim, untagged visits included, so its words differ.
     const latam = c.key === 'latam';
     const withCamp = latam ? 'a LATAM campaign or no UTM' : `a ${prefix} campaign`;
-    const campRule = latam ? 'campaigns not starting from-rocket, from-lovable or from-anything' : `campaigns starting ${prefix}`;
-    const landingName = latam ? 'go.think4ever.com without /rocket, /lovable and /anything' : `go.think4ever.com ${landingLabel}`;
+    const campRule = latam ? 'campaigns not starting from-rocket, from-lovable, ready- or from-anything' : `campaigns starting ${prefix}`;
+    const landingName = latam ? 'go.think4ever.com without /rocket, /lovable, /ready and /anything' : `go.think4ever.com ${landingLabel}`;
 
     // Ads: every paid platform's campaign rows (paidOf), in US dollars. A connected platform with no row = zero.
     const pr = paidOf(c, from, to);
@@ -422,8 +430,8 @@
 
     // LATAM's funnel is Overview's own (A.campaignFunnel).
     const steps = A.campaignFunnel(c.key, from, to), K = A.funnelKit;
-    const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket, from-lovable or from-anything)' : `paid campaigns starting ${prefix}`;
-    const whereLanding = latam ? 'go.think4ever.com without /rocket, /lovable and /anything' : landingLabel;
+    const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket, from-lovable, ready- or from-anything)' : `paid campaigns starting ${prefix}`;
+    const whereLanding = latam ? 'go.think4ever.com without /rocket, /lovable, /ready and /anything' : landingLabel;
     const lCount = latam && steps[2] && steps[2].n != null ? steps[2].n : lSessions;
     // LATAM's accounts are its funnel step 5 (Overview's rule, the Campaigns table and Goal per campaign): it also reads
     // the days before first-touch UTMs reach PostHog, when every account was LATAM. From the ads and verified need the
@@ -463,10 +471,10 @@
     // The Overview funnel, same 7 steps, read for the campaign.
     if (steps[2]) steps[2].detail = K.originDetail(steps);
     const funnelNote = latam
-      ? '<p class="card-note">The Overview funnel read for LATAM alone: the same numbers as Overview with Campaign = LATAM. Step 1 = LATAM ads (Google Ads, Meta, LinkedIn Ads) plus the organic impressions of the LinkedIn company page. Steps 2 and 3 = GA4 go.think4ever.com sessions without the /rocket, /lovable and /anything landings, tests excluded. Steps 4 to 7 = External people whose first-touch campaign is not Rocket, Lovable or Anything.com, no UTM included. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.</p>'
+      ? '<p class="card-note">The Overview funnel read for LATAM alone: the same numbers as Overview with Campaign = LATAM. Step 1 = LATAM ads (Google Ads, Meta, LinkedIn Ads) plus the organic impressions of the LinkedIn company page. Steps 2 and 3 = GA4 go.think4ever.com sessions without the /rocket, /lovable, /ready and /anything landings, tests excluded. Steps 4 to 7 = External people whose first-touch campaign is not Rocket, Lovable or Anything.com, no UTM included. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.</p>'
       : null;
     out.funnel = U.card({ cls: 'chart-card', title: 'Funnel · 7 steps', sub: `${win} · the Overview funnel for the ${U.esc(c.name)} landing · % versus the previous step`,
-      body: C.funnel(steps, `${c.name} funnel from impressions to projects created`, { verdicts: true }) + K.signupNote(steps, from, latam ? 'On the LATAM landing' : `With a ${c.prefix} campaign`)
+      body: C.funnel(steps, `${c.name} funnel from impressions to projects created`, { verdicts: true }) + K.signupNote(steps, from, latam ? 'On the LATAM landing' : `With a ${tagOf(c)} campaign`)
         + (funnelNote || `<p class="card-note">Same steps, targets and rules as the Overview funnel. Step 1 = the impressions of every paid campaign starting ${prefix} (Google Search, Meta, LinkedIn Ads, Reddit Ads) plus the organic impressions of the ${U.esc(c.name)} LinkedIn page posts. A link shared on a personal profile has no impression count, so its visits show apart in step 2. Steps 2 and 3 = GA4 sessions that entered on ${landingLabel}, tests excluded. Steps 4 to 7 = people whose first-touch campaign starts with ${prefix} (the ${U.esc(c.name)} channel), counted from ${U.esc(U.dshort(ATTRIBUTION_FROM))}: a sign-up keeps the campaign, not the entry page. The sources are not linked person by person, so each % compares totals. Ad platforms report with a few hours of delay; Google Ads syncs every 6 hours.${U.esc(startNote)}</p>`) });
 
     // Every channel of the campaign, paid and organic, side by side: what it cost, what it showed, the visits and the accounts.
@@ -503,13 +511,14 @@
         { t: 'Cost per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
         { t: 'Verified', num: 1, f: (r) => num(r.verified) },
       ], chRows.concat([totalRow]), (r) => (r.total ? 'row-total' : ''))
-        + (latam ? `<p class="card-note">Paid rows come from each ad platform (LATAM = every campaign not starting from-rocket, from-lovable or from-anything, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a LATAM campaign or no UTM on any page, by the UTM source and medium of the visit; accounts are PostHog people whose first-touch campaign is not Rocket, Lovable or Anything.com, no UTM included. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. No UTM source = direct visits and links without UTMs. Other sources = organic search, referrals and links with a source that is not a channel above.</p>` : '')
+        + (latam ? `<p class="card-note">Paid rows come from each ad platform (LATAM = every campaign not starting from-rocket, from-lovable, ready- or from-anything, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a LATAM campaign or no UTM on any page, by the UTM source and medium of the visit; accounts are PostHog people whose first-touch campaign is not Rocket, Lovable or Anything.com, no UTM included. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. No UTM source = direct visits and links without UTMs. Other sources = organic search, referrals and links with a source that is not a channel above.</p>` : '')
         + (latam ? '' : `<p class="card-note">Paid rows come from each ad platform (campaigns starting ${prefix}, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a ${prefix} campaign on any page, by the UTM source and medium of the visit; accounts are PostHog people with a first-touch campaign starting ${prefix}. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. Campaign only = utm_campaign=${prefix} with no source or medium: the landing's Continue with Google button, which fixes that campaign, and older links. Those sign-ups count as ${U.esc(c.name)} whatever the visit's origin.</p>`) });
 
     // Campaigns as configured in Google Ads.
     const adsOf = (x) => ads.filter((a) => a.campaign_id === x.campaign_id);
     const live = (a) => a.status === 'ENABLED' && a.ad_group_status === 'ENABLED';
-    const brand = new RegExp(String(c.product || c.name).split('.')[0].replace(/[^a-z0-9]/gi, ''), 'i');
+    // The first word of the product (Rocket.new → Rocket, Anything (anything.com) → Anything).
+    const brand = new RegExp(String(c.product || c.name).split(/[^a-z0-9]+/i).filter(Boolean)[0] || c.key, 'i');
     const namesBrand = (a) => (a.headlines || []).concat(a.descriptions || []).some((t) => brand.test(t));
     const words = (v) => U.esc(String(v || '–').toLowerCase().replace(/_/g, ' '));
     const statusPill = (x) => {
@@ -576,7 +585,7 @@
         { t: 'CPC', num: 1, f: (r) => U.money(P.cost(r.spend, r.clicks)) },
         { t: 'Sessions (post link)', num: 1, f: (r) => (r.sessions == null || !utmSnap ? '–' : U.fmt(r.sessions)) },
         { t: 'Accounts (post link)', num: 1, f: (r) => (r.accounts == null ? '–' : U.fmt(r.accounts)) },
-      ], liRows) + (latam ? '<p class="card-note">LinkedIn Ads campaigns read as LATAM: every campaign of the account that is not Rocket, Lovable or Anything.com (no from-rocket, from-lovable or from-anything name, no boost of their posts). Clicks = clicks to the landing. A boost keeps the post\'s own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>' : `<p class="card-note">LinkedIn Ads campaigns read as ${U.esc(c.name)}: a name starting with ${prefix}, or a boost of a ${U.esc(c.name)} post of the page (its link carries a ${prefix} campaign or opens ${landingLabel}). Clicks = clicks to the landing. A boost keeps the post's own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>`) });
+      ], liRows) + (latam ? '<p class="card-note">LinkedIn Ads campaigns read as LATAM: every campaign of the account that is not Rocket, Lovable or Anything.com (no from-rocket, from-lovable, ready- or from-anything name, no boost of their posts). Clicks = clicks to the landing. A boost keeps the post\'s own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>' : `<p class="card-note">LinkedIn Ads campaigns read as ${U.esc(c.name)}: a name starting with ${prefix}, or a boost of a ${U.esc(c.name)} post of the page (its link carries a ${prefix} campaign or opens ${landingLabel}). Clicks = clicks to the landing. A boost keeps the post's own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>`) });
 
     // The landing, whatever the origin of the visit.
     const lGroups = D.group(lRows, (r) => [r.source, r.medium, r.campaign].join('\u0001'), ['sessions', 'engaged_sessions', 'key_events'])
@@ -584,7 +593,7 @@
       .sort((a, b) => (b.mine - a.mine) || (b.sessions - a.sessions));
     const lByKey = new Map();
     for (const r of lRows) { const k = [r.source, r.medium, r.campaign].join('\u0001'); if (!lByKey.has(k)) lByKey.set(k, []); lByKey.get(k).push(r); }
-    out.landing = U.card({ title: latam ? 'Landing · go.think4ever.com without /rocket, /lovable and /anything' : `Landing · ${c.landingLabel}`, right: U.srcPill('ga4', 'entry page'),
+    out.landing = U.card({ title: latam ? 'Landing · go.think4ever.com without /rocket, /lovable, /ready and /anything' : `Landing · ${c.landingLabel}`, right: U.srcPill('ga4', 'entry page'),
       sub: lSessions ? `${U.fmt(lSessions)} sessions · ${U.fmt(lMine)} with ${withCamp} · ${U.fmt(lSessions - lMine)} ${latam ? 'with a Rocket, Lovable or Anything.com campaign' : 'with no UTM or another campaign'} · English ${U.fmt(lSessions - lEs)} · /es ${U.fmt(lEs)} · ${win}` : win,
       body: !utmSnap ? U.awaiting('ga4') : !lGroups.length ? U.empty(`No sessions on ${latam ? landingName : c.landingLabel} in these dates`, `The ${U.esc(c.name)} campaign ${startWord(c)} on ${U.esc(U.dshort(c.start))}.`) : U.table([
         { t: 'Source / medium', f: (r) => `${U.esc(r.source)} / ${U.esc(r.medium)}` },
@@ -631,15 +640,15 @@
   // this card only.
   const piecesKey = (c) => `t4e-growth-${c.key}-pieces-campaign`;
   const pieces = (c) => `<section class="section">${A.piecesCard({ from: A.S.from, to: A.S.to, keep: (r) => A.channels.isCampaign(c.key, r.campaign),
-    scope: c.key === 'latam' ? 'LATAM UTMs only (not from-rocket, from-lovable or from-anything)' : `${c.name} UTMs only (campaign ${c.prefix}…)`,
-    note: c.key === 'latam' ? 'Only LATAM UTMs: every campaign that is not Rocket, Lovable or Anything.com.' : `Only ${c.name} UTMs: campaigns starting with ${c.prefix}, the ${c.name} channel.`, filter: { key: piecesKey(c), all: `All ${c.name} campaigns` }, expected: c.pieces || [] })}</section>`;
+    scope: c.key === 'latam' ? 'LATAM UTMs only (not from-rocket, from-lovable, ready- or from-anything)' : `${c.name} UTMs only (campaign ${tagOf(c)}…)`,
+    note: c.key === 'latam' ? 'Only LATAM UTMs: every campaign that is not Rocket, Lovable or Anything.com.' : `Only ${c.name} UTMs: campaigns starting with ${tagOf(c)}, the ${c.name} channel.`, filter: { key: piecesKey(c), all: `All ${c.name} campaigns` }, expected: c.pieces || [] })}</section>`;
 
   // Before the start day the tab says when it fills in, above whatever the sources already hold.
   function soon(c) {
     const U = A.ui;
     if (U.today() >= c.start) return '';
     return `<section class="section">${U.card({ title: `${c.name} starts on ${U.dshort(c.start)}`,
-      body: U.empty('No campaign data yet', `This tab fills in from ${U.esc(U.dshort(c.start))}: paid campaigns whose name starts with <code>${U.esc(c.prefix)}</code> on the same Google Ads, Meta and LinkedIn Ads accounts as Rocket, GA4 sessions on go.think4ever.com ${U.esc(c.landingLabel)}, and PostHog accounts whose first-touch campaign starts with <code>${U.esc(c.prefix)}</code>.`, c.icon || 'calendar') })}</section>`;
+      body: U.empty('No campaign data yet', `This tab fills in from ${U.esc(U.dshort(c.start))}: paid campaigns whose name starts with <code>${U.esc(tagOf(c))}</code> on the same Google Ads, Meta and LinkedIn Ads accounts as Rocket, GA4 sessions on go.think4ever.com ${U.esc(c.landingLabel)}, and PostHog accounts whose first-touch campaign starts with <code>${U.esc(tagOf(c))}</code>.`, c.icon || 'calendar') })}</section>`;
   }
   const wrap = (html) => (html ? `<section class="section">${html}</section>` : '');
 
@@ -648,12 +657,12 @@
     executive: (c, k) => soon(c)
       + A.ui.section(`${c.product || c.name} campaign`, c.key === 'latam'
         ? `${k.win} · LATAM = every campaign and visit that is not Rocket, Lovable or Anything.com: their campaigns, landings and accounts are read in their own tabs.`
-        : `${k.win} · ${A.ui.esc(c.name)} = campaigns starting with ${A.ui.esc(c.prefix)}, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${A.ui.esc(k.startNote)}`, k.kpis)
+        : `${k.win} · ${A.ui.esc(c.name)} = campaigns starting with ${A.ui.esc(tagOf(c))}, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${A.ui.esc(k.startNote)}`, k.kpis)
       + A.ui.section('Cost per account by ad platform', `${k.win} · each platform's spend ÷ the accounts whose first-touch UTM is its ads · an upper bound: sign-ups that lost the UTM are not counted`, k.costs)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, the same as Overview, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + A.ui.section('Details', `Day by day, every paid ${A.ui.esc(c.name)} campaign (Google Ads, Meta, LinkedIn Ads)`, `<div class="detail-group">${k.daily}</div>`),
     acquisition: (c, k) => soon(c)
-      + A.ui.section(`Where ${c.name} visitors come from`, `${k.win} · every channel with ${c.key === 'latam' ? 'a LATAM campaign or no UTM' : `a ${A.ui.esc(c.prefix)} campaign`}, paid and organic, and the ads as configured`, k.channels)
+      + A.ui.section(`Where ${c.name} visitors come from`, `${k.win} · every channel with ${c.key === 'latam' ? 'a LATAM campaign or no UTM' : `a ${A.ui.esc(tagOf(c))} campaign`}, paid and organic, and the ads as configured`, k.channels)
       // Where the campaign is serving, by country (views/campaignGeo.js, 2026-12-08).
       + (A.campaignGeo ? A.ui.section(`Where ${c.name} is serving`, `${k.win} · by country, one layer at a time: where its ads were seen and clicked and where the money went (Google Ads, Meta, LinkedIn Ads), where its visits came from (GA4) and where its accounts signed up (PostHog)`, A.campaignGeo(c)) : '')
       + wrap(k.campaigns) + wrap(k.ads) + wrap(k.linkedin),
@@ -662,7 +671,7 @@
       + (A.landingCards ? A.ui.section('Sign-up attempts', `Whether each origin of ${A.ui.esc(c.name)} visits tries to sign up (GA4, the dates picked)`, A.landingCards.attempts(c.key)) : ''),
     social: (c) => soon(c) + pieces(c) + (A.postsCard ? A.postsCard(c.key) : ''),
     landing: (c, k) => soon(c)
-      + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable and /anything' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
+      + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable, /ready and /anything' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
       + (A.landingScope ? A.landingScope(c.key) : ''),
   };
   function mount(el) {
