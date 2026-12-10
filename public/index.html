@@ -19,6 +19,8 @@
       <div class="logo-row"><span class="logo-mark"><i class="fa-solid fa-chart-line"></i></span><span class="logo-name">Think4Ever <span>Growth</span></span></div>
       <div class="nav-section-label">Dashboards</div>
       <button class="nav-item active" data-page="overview"><i class="fa-solid fa-table-cells"></i>Overview</button>
+      <!-- Last 24 hours (2026-12-10): one day against the day before, by campaign and channel. js/views/last24h.js. -->
+      <button class="nav-item" data-page="last-24h"><i class="fa-solid fa-clock-rotate-left"></i>Last 24 hours</button>
       <div class="nav-section-label">Campaigns</div>
       <!-- One folding group per campaign (LATAM, Rocket, Lovable), drawn by js/router.js from js/channels.js CAMPAIGNS. -->
       <div id="nav-campaigns"></div>
@@ -107,6 +109,7 @@
   <script src="js/views/targets.js"></script>
   <script src="js/views/campaign.js"></script>
   <script src="js/views/campaignGeo.js"></script>
+  <script src="js/views/last24h.js"></script>
   <script src="js/views/earlyBuilders.js"></script>
   <script src="js/views/ads.js"></script>
   <script src="js/views/sources.js"></script>
