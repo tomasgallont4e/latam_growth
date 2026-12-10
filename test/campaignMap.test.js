@@ -114,3 +114,33 @@ test("Meta's unreplaced {{site_source_name}} macro still reads as Meta", () => {
   assert.equal(paid.platform('{{site_source_name}}', 'paid_social'), 'meta');
   assert.equal(channels.isMetaPaid({ source: '{{site_source_name}}', medium: 'paid_social' }), true);
 });
+
+test('the campaign map adds up the GA4 sign-up steps and starts per section', () => {
+  const st = (event, source, landing, campaign, users, date = '2026-12-10') => ({ date, event, source, landing, campaign, events: users, users });
+  const snapshots = [
+    { source: 'ga4', key: 'inapp_signup', rows: [st('google_clicked', 'an', '/latam', 'launch_meta_co_202612', 5), st('auth_completed', 'an', '/latam', 'launch_meta_co_202612', 2)] },
+    { source: 'ga4', key: 'inapp_signup_2', rows: [st('signup_submitted', '(direct)', '/rocket', '(direct)', 3), st('google_clicked', 'an', '/latam', 'launch_meta_co_202612', 9, '2026-12-01')] },
+    { source: 'ga4', key: 'inapp_signup_coverage', rows: [{ rows: 4, parts: 2, truncated: true, complete_from: '2026-11-20' }] },
+  ];
+  const metrics = [m('ga4', 'ga_signup_start_users', '2026-12-10', 'utm', 'an|paid_social|launch_meta_co_202612', 6)];
+  const map = campaignMap({ metrics, snapshots, today: '2026-12-10' });
+  assert.deepEqual(map.signupSteps, { latam: { google: 5, email: 0, code: 2 }, rocket: { google: 0, email: 3, code: 0 } }, 'by campaign, else by entry page; older days left out');
+  assert.deepEqual(map.signupStarts, { latam: 6 });
+  const line = logLines(map).find((l) => l.includes('GA4 sign-up steps by section'));
+  assert.match(line, /latam google 5, email 0, code 2 \| rocket google 0, email 3, code 0 \| GA4 landing sign-up starts: \{"latam":6\} \| stored steps 4 rows in 2 parts, complete from 2026-11-20/);
+});
+
+test('the GA4 sign-up steps go in parts, newest days first, with a coverage row', () => {
+  const { inappSignupSnapshots } = require('../lib/connectors');
+  const day = (i) => new Date(Date.parse('2026-12-10T12:00:00Z') - i * 864e5).toISOString().slice(0, 10);
+  const rows = Array.from({ length: 5200 }, (_, i) => ({ date: day(Math.floor(i / 100)), event: 'google_clicked', source: 'an', users: 1 }));
+  const out = inappSignupSnapshots('2026-10-01', '2026-12-10', rows.slice().reverse(), false);
+  const keys = out.map((x) => x.key);
+  assert.deepEqual(keys, ['inapp_signup', 'inapp_signup_2', 'inapp_signup_3', 'inapp_signup_4', 'inapp_signup_5', 'inapp_signup_coverage']);
+  assert.equal(out[0].rows[0].date, '2026-12-10', 'newest first');
+  assert.equal(out.slice(0, 5).reduce((n, x) => n + x.rows.length, 0), 5000);
+  assert.deepEqual(out[5].rows[0], { rows: 5000, parts: 5, truncated: true, complete_from: day(48) }, 'the oldest kept day may be partial');
+  const small = inappSignupSnapshots('2026-10-01', '2026-12-10', rows.slice(0, 10), false);
+  assert.deepEqual(small.map((x) => x.key), ['inapp_signup', 'inapp_signup_coverage']);
+  assert.deepEqual(small[1].rows[0], { rows: 10, parts: 1, truncated: false, complete_from: '2026-10-01' });
+});

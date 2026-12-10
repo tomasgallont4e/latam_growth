@@ -231,8 +231,13 @@
     const D = A.D, S = A.S, CH = A.channels, P = SCOPE[scope];
     const snap = D.snap('ga4', 'inapp_signup');
     if (!snap) return null;
+    // Since 2026-12-10 the steps come in parts (inapp_signup, inapp_signup_2..N) of the same window, like utm_attribution.
+    const parts = ((S.data && S.data.snapshots) || []).filter((x) => x.source === 'ga4' && /^inapp_signup_\d+$/.test(x.key) && x.from === snap.from && x.to === snap.to);
+    const steps = [snap, ...parts].flatMap((x) => x.rows || []);
     // Rows synced before 2026-12-07 have no entry page or campaign, so Rocket and LATAM cannot be told apart yet.
-    if (!(snap.rows || []).some((r) => r.landing != null || r.campaign != null)) return { pending: true };
+    if (!steps.some((r) => r.landing != null || r.campaign != null)) return { pending: true };
+    const cov = D.snap('ga4', 'inapp_signup_coverage');
+    const completeFrom = cov && cov.rows && cov.rows[0] && cov.rows[0].truncated ? cov.rows[0].complete_from : null;
     const isTest = (source, medium, campaign) => S.exInt && CH.isTest({ source, medium, campaign });
     // GA4 sends no medium with the sign-up steps, and the team's tests are marked by medium (qa / test / from-rocket-qa-a,
     // research_test / qa / …), so a step whose source and campaign belong to a test visit is a test too.
@@ -245,7 +250,7 @@
       if (!by.has(k)) by.set(k, { source: k, sessions: 0, google: 0, email: 0, done: 0 });
       return by.get(k);
     };
-    for (const r of snap.rows || []) {
+    for (const r of steps) {
       if (r.date < from || r.date > to || !ATTEMPT[r.event] || !P.ga(r.campaign, r.landing) || isTest(r.source, '', r.campaign) || testPairs.has(pair(r.source, r.campaign))) continue;
       row(r.source)[ATTEMPT[r.event]] += Number(r.users) || 0;
     }
@@ -254,7 +259,8 @@
       row(r.source).sessions += Number(r.sessions) || 0;
     }
     const tried = (r) => r.google + r.email;
-    return { rows: [...by.values()].filter((r) => r.sessions || tried(r) || r.done).sort((a, b) => (b.sessions - a.sessions) || (tried(b) - tried(a))) };
+    return { rows: [...by.values()].filter((r) => r.sessions || tried(r) || r.done).sort((a, b) => (b.sessions - a.sessions) || (tried(b) - tried(a))),
+      completeFrom: completeFrom && completeFrom > from ? completeFrom : null };
   }
   A.signupAttempts = signupAttempts;
   function attemptsCard(scope) {
@@ -274,7 +280,7 @@
       { t: 'Email code confirmed', num: 1, f: (r) => U.fmt(r.done) },
       { t: 'Tried ÷ sessions', num: 1, f: (r) => (r.sessions ? U.pct(tried(r) / r.sessions) : '–') },
     ], rows, (r) => (r.sessions >= 100 && !tried(r) ? 'watch-row' : '')))
-      + `<p class="card-note">People per day, added up across days: someone who comes back another day counts twice. Continue with Google = tapped the Google button (Google then opens its own sign-in, which it can refuse inside the Instagram and Facebook in-app browsers). Email sent = submitted the email form. Email code confirmed = entered the 6-digit code. Origin = the GA4 session source (utm_source): ig Instagram, fb Facebook, an Audience Network, th Threads. Sessions count only visits with a UTM campaign${S.exInt ? ', tests excluded' : ''}. (no UTM) = sign-up steps from visits without a UTM campaign. Amber = 100 sessions or more and nobody tried.${got.rows.length > rows.length ? ` ${U.fmt(rows.length)} of ${U.fmt(got.rows.length)} origins: the rest had a few sessions and no try.` : ''}</p>` });
+      + `<p class="card-note">People per day, added up across days: someone who comes back another day counts twice. Continue with Google = tapped the Google button (Google then opens its own sign-in, which it can refuse inside the Instagram and Facebook in-app browsers). Email sent = submitted the email form. Email code confirmed = entered the 6-digit code. Origin = the GA4 session source (utm_source): ig Instagram, fb Facebook, an Audience Network, th Threads. Sessions count only visits with a UTM campaign${S.exInt ? ', tests excluded' : ''}. (no UTM) = sign-up steps from visits without a UTM campaign. Amber = 100 sessions or more and nobody tried.${got.completeFrom ? ` GA4 returned more sign-up rows than the dashboard keeps: the steps are complete from ${U.dshort(got.completeFrom)}, so pick dates from then to compare them with sessions.` : ''}${got.rows.length > rows.length ? ` ${U.fmt(rows.length)} of ${U.fmt(got.rows.length)} origins: the rest had a few sessions and no try.` : ''}</p>` });
   }
   // Each card on its own, for the campaign tabs (views/campaign.js): Landing shows app and campaigns, Conversion attempts.
   A.landingCards = { app: appCard, campaigns: campaignsCard, attempts: attemptsCard };
