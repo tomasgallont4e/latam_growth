@@ -12,14 +12,15 @@ const report = require('../lib/launchReport');
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('launch_ campaigns that name no Latin American market are Global launch; the LATAM ones stay in LATAM', () => {
-  for (const c of ['launch_global_en_202612', 'launch_global_ar_202612', 'launch_meta_de_202612', 'launch_search_ar_202612', 'launch_search_jp_202612', 'launch_search_in_202612', 'launch_search_pt_202612', 'LAUNCH-META-ES-202612']) assert.equal(channels.campaignKey(c), 'global', c);
-  for (const c of ['launch_latam_202611', 'launch_meta_co_202612', 'launch_search_co_202612', 'launch_gmail_mx_202612', 'launch_meta_rioplata_202612', 'launch_meta_pacifico_202612', 'launch_meta_otros_202612', 'launch_co_202610', 'launch_meta_argentina', 'latam_launch_test', 'bio_launch_es', 'early_builders_co_202611', '', '(not set)', 'launching_soon']) assert.equal(channels.campaignKey(c), 'latam', c || '(empty)');
+test('launch_ campaigns with a code outside LATAM are Global launch; the LATAM ones stay in LATAM', () => {
+  for (const c of ['launch_global_en_202612', 'launch_global_arabic_202612', 'launch_meta_de_202612', 'launch_search_arabic_202612', 'launch_search_jp_202612', 'launch_search_in_202612', 'launch_search_pt_202612', 'LAUNCH-META-ES-202612']) assert.equal(channels.campaignKey(c), 'global', c);
+  for (const c of ['launch_latam_202611', 'launch_meta_co_202612', 'launch_search_co_202612', 'launch_gmail_mx_202612', 'launch_meta_rioplata_202612', 'launch_meta_pacifico_202612', 'launch_meta_otros_202612', 'launch_co_202610', 'launch_meta_argentina', 'launch_search_ar_202612', 'launch_global_ar_202612', 'latam_launch_test', 'bio_launch_es', 'early_builders_co_202611', '', '(not set)', 'launching_soon']) assert.equal(channels.campaignKey(c), 'latam', c || '(empty)');
   assert.equal(channels.campaignKey('from-rocket-search-en'), 'rocket');
-  for (const p of ['/start', '/start/', '/start/pt-br', '/start/ja?utm_source=qa', '/start/es-es']) assert.equal(channels.landingKey(p), 'global', p);
+  for (const p of ['/start', '/start/', '/start/fr', '/start/ja?utm_source=qa', '/start/es-es']) assert.equal(channels.landingKey(p), 'global', p);
   assert.equal(channels.landingKey('/startup'), 'latam');
-  // /start/es is shared: the LATAM ads open it too, and their visits stay in LATAM.
-  for (const [campaign, key] of [['launch_gmail_co_202612', 'latam'], ['launch_search_mx_202612', 'latam'], ['launch_search_es_202612', 'global'], ['launch_global_es_202612', 'global'], ['', 'global'], ['(not set)', 'global'], ['qa_test', 'global']]) {
+  // /start/es is shared: the LATAM ads open it too, and their visits stay in LATAM. Since 2026-12-11, 5:00 p.m. a visit with
+  // no code is LATAM's there (it is the Spanish page for Latin America; /es/start since that day).
+  for (const [campaign, key] of [['launch_gmail_co_202612', 'latam'], ['launch_search_mx_202612', 'latam'], ['launch_search_es_202612', 'global'], ['launch_global_es_202612', 'global'], ['', 'latam'], ['(not set)', 'latam'], ['qa_test', 'latam']]) {
     assert.equal(channels.landingKey('/start/es', campaign), key, campaign || '(empty)');
     assert.equal(channels.isOtherLanding('/start/es', campaign), key !== 'latam', campaign || '(empty)');
   }
@@ -30,8 +31,8 @@ test('launch_ campaigns that name no Latin American market are Global launch; th
 test('every campaign name fits the UTM key, is unique and is read as Global launch in its language', () => {
   assert.equal(L.NAMES.length, 39);
   assert.equal(new Set(L.NAMES.map((n) => n.campaign)).size, 39);
-  // The Google Search campaigns the team had already set up on 2026-12-11.
-  assert.deepEqual(L.NAMES.filter((n) => n.network === 'search').map((n) => n.campaign).sort(), ['ar', 'de', 'en', 'es', 'fr', 'in', 'jp', 'pt'].map((x) => `launch_search_${x}_202612`));
+  // The Google Search campaigns the team had already set up on 2026-12-11, with _en and _ar renamed _glb and _arabic that day.
+  assert.deepEqual(L.NAMES.filter((n) => n.network === 'search').map((n) => n.campaign).sort(), ['arabic', 'de', 'es', 'fr', 'glb', 'in', 'jp', 'pt'].map((x) => `launch_search_${x}_202612`));
   for (const n of L.NAMES) {
     assert.ok(n.campaign.length <= 29, n.campaign);
     assert.equal(channels.campaignKey(n.campaign), 'global', n.campaign);

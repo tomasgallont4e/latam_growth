@@ -355,10 +355,10 @@
     // and whether its campaign counts in the Rocket channel (from-rocket…). Accounts cannot be split by entry page: the
     // sign-up keeps the UTM, not the page. Added 2026-12-03 (Research).
     const CH = A.channels;
-    const isRocketPage = (p) => /^\/rocket(\/es)?\/?$/i.test(D.path(p));
+    const isRocketPage = (p) => CH.isRocketLanding(D.path(p));
     const landingRows = D.utmRows().filter((r) => isRocketPage(r.landing_page) && !(S.exInt && CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign })));
     const landingSum = (rows) => rows.reduce((s, r) => s + (Number(r.sessions) || 0), 0);
-    const lTotal = landingSum(landingRows), lEs = landingSum(landingRows.filter((r) => /\/es\/?$/i.test(D.path(r.landing_page))));
+    const lTotal = landingSum(landingRows), lEs = landingSum(landingRows.filter((r) => CH.isEsPage(D.path(r.landing_page))));
     const lRows = D.group(landingRows, (r) => [r.source, r.medium, r.campaign].join('\u0001'), ['sessions', 'engaged_sessions', 'key_events'])
       .map((r) => { const [source, medium, campaign] = r.key.split('\u0001'); return { ...r, source, medium, campaign, rocket: CH.isRocketCampaign(campaign) }; })
       .sort((a, b) => (b.rocket - a.rocket) || (b.sessions - a.sessions));

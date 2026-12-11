@@ -16,14 +16,19 @@
   const KEEP = { from: '2026-12-11', to: '2026-12-16' }, KEEP_LAST = 3;
 
   // tag = the language as the paid campaign names write it (jp for Japanese, like the Google Search campaigns of the team).
+  // Since 2026-12-11, 5:00 p.m. the names follow the region rule of public/js/channels.js: English is glb (the global
+  // group) and Arabic is arabic, because ar is Argentina (launch_search_glb_202612 and launch_search_arabic_202612, the
+  // Google Search campaigns renamed that day); es is Spain and pt Portugal. code = the word of the No ad name when it is
+  // not the key. path = the page of HubSpot's language group: Spanish is Spain's page (/es/start is LATAM's) and
+  // Portuguese the Brazil page until Portugal's /pt-pt/start is published.
   const LANGUAGES = [
-    { key: 'en', name: 'English', path: '/start', tag: 'en' },
-    { key: 'es', name: 'Spanish', path: '/start/es', tag: 'es' },
-    { key: 'pt', name: 'Portuguese', path: '/start/pt-br', tag: 'pt' },
-    { key: 'fr', name: 'French', path: '/start/fr', tag: 'fr' },
-    { key: 'de', name: 'German', path: '/start/de', tag: 'de' },
-    { key: 'ar', name: 'Arabic', path: '/start/ar', tag: 'ar' },
-    { key: 'ja', name: 'Japanese', path: '/start/ja', tag: 'jp' },
+    { key: 'en', name: 'English', path: '/start', tag: 'glb' },
+    { key: 'es', name: 'Spanish', path: '/es-es/start', tag: 'es' },
+    { key: 'pt', name: 'Portuguese', path: '/pt-br/start', tag: 'pt' },
+    { key: 'fr', name: 'French', path: '/fr/start', tag: 'fr' },
+    { key: 'de', name: 'German', path: '/de/start', tag: 'de' },
+    { key: 'ar', name: 'Arabic', path: '/ar/start', tag: 'arabic', code: 'arabic' },
+    { key: 'ja', name: 'Japanese', path: '/ja/start', tag: 'jp' },
   ];
   // Every row of the campaign names: one per language, and India, which has its own campaigns on the English page.
   const MARKETS = [...LANGUAGES, { key: 'en', name: 'English, India', path: '/start', tag: 'in', paidOnly: true }];
@@ -35,7 +40,7 @@
     { key: 'linkedin', name: 'LinkedIn', source: 'linkedin', medium: 'paid_social' },
     { key: 'reddit', name: 'Reddit', source: 'reddit', medium: 'paid_social' },
   ];
-  const campaignName = (network, lang) => (network === 'landing' ? `launch_global_${lang.key}_${MONTH}` : `launch_${network}_${lang.tag}_${MONTH}`);
+  const campaignName = (network, lang) => (network === 'landing' ? `launch_global_${lang.code || lang.key}_${MONTH}` : `launch_${network}_${lang.tag}_${MONTH}`);
   const url = (lang, source, medium, campaign) => `${HOST}${lang.path}?utm_source=${source}&utm_medium=${medium}&utm_campaign=${campaign}`;
   const NAMES = MARKETS.flatMap((lang) => NETWORKS.filter((n) => n.source || !lang.paidOnly).map((n) => {
     const campaign = campaignName(n.key, lang);

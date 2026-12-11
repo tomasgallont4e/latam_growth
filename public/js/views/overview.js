@@ -351,7 +351,7 @@
     // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable, /ready, /anything) has its tab.
     const rocketRows = all && latamOnly ? D.otherLandingRows(from, to) : null;
     const rocketSessions = rocketRows ? add(rocketRows.map((r) => r.sessions)) : 0;
-    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /ready, /anything, /start unless a LATAM campaign brought the visit)' : ''}`;
+    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM unless a LATAM campaign brought the visit)' : ''}`;
     // All countries with the go-host UTM report: step 3 counts the same rows as step 2 and the origin list under it (the
     // Rocket landing taken out row by row, tests out), so the list adds up to the step. Decided 2026-12-07: the country
     // report minus the Rocket count of another GA4 report left 13 of the Dec 1–7 sessions unexplained (102 shown, 115
@@ -805,18 +805,26 @@
     }
     const sum = (k) => (rows.every((r) => r[k] == null) ? null : rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
     const total = { total: true, spend: sum('spend'), impressions: sum('impressions'), sessions: sum('sessions'), accounts: sum('accounts'), projects: sum('projects') };
-    const num = (v) => (v == null ? '–' : U.fmt(v)), money = (v) => (v == null ? '–' : U.money(v)), today = U.today();
-    return U.card({ title: 'Campaigns side by side', sub: `${U.win(from, to)} · the funnel window · open a campaign for its tabs`,
+    const today = U.today();
+    // Row 7.2 of the global launch checklist (2026-12-11): a campaign that started inside the window and whose sources
+    // returned nothing yet reads "no activity yet as of <last sync>" with dashes, not a row of zeros. On 2026-12-10
+    // Anything.com read all zeros at the 2:16 p.m. review: the last sync (every 6 hours) was the morning one, before its
+    // ads went on, and the table gave no time for its numbers. The time is the last sync of any source, Bogotá time.
+    const last = ((A.S.data && A.S.data.sources) || []).filter((s) => s.last_sync).map((s) => s.last_sync).sort().pop();
+    const asOf = last ? new Date(last).toLocaleString('en-US', { timeZone: 'America/Bogota', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+    const quiet = (r) => !r.total && !!r.start && r.start <= to && ['spend', 'impressions', 'sessions', 'accounts', 'projects'].every((k) => !Number(r[k]));
+    const num = (v, r) => (v == null || (r && quiet(r)) ? '–' : U.fmt(v)), money = (v, r) => (v == null || (r && quiet(r)) ? '–' : U.money(v));
+    return U.card({ title: 'Campaigns side by side', sub: `${U.win(from, to)} · the funnel window · open a campaign for its tabs${asOf ? ` · data as of ${U.esc(asOf)} Bogotá` : ''}`,
       body: U.table([
-        { t: 'Campaign', f: (r) => (r.total ? '<b>All campaigns</b>' : `<a href="#${U.esc(r.go)}" data-go="${U.esc(r.go)}">${U.esc(r.name)}</a>${r.start && r.start > today ? ` <span class="text-muted">starts ${U.esc(U.dshort(r.start))}</span>` : ''}`) },
-        { t: 'Ad spend', num: 1, f: (r) => money(r.spend) },
-        { t: 'Ad impressions', num: 1, f: (r) => num(r.impressions) },
-        { t: 'Landing sessions', num: 1, f: (r) => num(r.sessions) },
-        { t: 'Accounts', num: 1, f: (r) => num(r.accounts) },
+        { t: 'Campaign', f: (r) => (r.total ? '<b>All campaigns</b>' : `<a href="#${U.esc(r.go)}" data-go="${U.esc(r.go)}">${U.esc(r.name)}</a>${r.start && r.start > today ? ` <span class="text-muted">starts ${U.esc(U.dshort(r.start))}</span>` : quiet(r) ? ` <span class="text-muted">no activity yet${asOf ? ` as of ${U.esc(asOf)}` : ''}</span>` : ''}`) },
+        { t: 'Ad spend', num: 1, f: (r) => money(r.spend, r) },
+        { t: 'Ad impressions', num: 1, f: (r) => num(r.impressions, r) },
+        { t: 'Landing sessions', num: 1, f: (r) => num(r.sessions, r) },
+        { t: 'Accounts', num: 1, f: (r) => num(r.accounts, r) },
         { t: 'Spend per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
-        { t: 'Projects', num: 1, f: (r) => num(r.projects) },
+        { t: 'Projects', num: 1, f: (r) => num(r.projects, r) },
       ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
-        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, /start); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM: /start, /fr/start, /es-es/start…); LATAM is everything else. On a /start page the region code of the campaign decides first (launch_meta_co… is LATAM, launch_meta_spain… is Global), and with no UTM the page decides: /es/start and the Brazil page are LATAM\'s. No activity yet = the campaign started in these dates and no source has a row for it at the last sync. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
   }
   function render() {
     const U = A.ui, S = A.S;

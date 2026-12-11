@@ -382,7 +382,7 @@
     const latam = c.key === 'latam';
     const withCamp = latam ? 'a LATAM campaign or no UTM' : `a ${prefix} campaign`;
     const campRule = latam ? 'campaigns not starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM' : `campaigns starting ${prefix}`;
-    const landingName = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and /start' : `go.think4ever.com ${landingLabel}`;
+    const landingName = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : `go.think4ever.com ${landingLabel}`;
 
     // Ads: every paid platform's campaign rows (paidOf), in US dollars. A connected platform with no row = zero.
     const pr = paidOf(c, from, to);
@@ -414,7 +414,7 @@
     // sessions with no entry page ((not set)) belong to no landing.
     const lRows = utm.filter((r) => CH.isCampaignLanding(c.key, r.landing_page, r.campaign) && !(c.key === 'latam' && /^\(not set\)$/i.test(String(r.landing_page || '(not set)').trim())));
     const lSessions = sessionsOf(lRows), lMine = sessionsOf(lRows.filter(isMine));
-    const lEs = sessionsOf(lRows.filter((r) => /\/es\/?$/i.test(D.path(r.landing_page))));
+    const lEs = sessionsOf(lRows.filter((r) => CH.isEsPage(D.path(r.landing_page))));
     // Average time on site: GA4 average session duration = total seconds ÷ sessions, over the rows that carry the time
     // (lib/connectors.js duration_seconds; rows synced before that day have none and are skipped, never read as 0).
     const timeOf = (rows) => {
@@ -434,7 +434,7 @@
     // LATAM's funnel is Overview's own (A.campaignFunnel).
     const steps = A.campaignFunnel(c.key, from, to), K = A.funnelKit;
     const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM)' : `paid campaigns starting ${prefix}`;
-    const whereLanding = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and /start' : landingLabel;
+    const whereLanding = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : landingLabel;
     const lCount = latam && steps[2] && steps[2].n != null ? steps[2].n : lSessions;
     // LATAM's accounts are its funnel step 5 (Overview's rule, the Campaigns table and Goal per campaign): it also reads
     // the days before first-touch UTMs reach PostHog, when every account was LATAM. From the ads and verified need the
@@ -596,7 +596,7 @@
       .sort((a, b) => (b.mine - a.mine) || (b.sessions - a.sessions));
     const lByKey = new Map();
     for (const r of lRows) { const k = [r.source, r.medium, r.campaign].join('\u0001'); if (!lByKey.has(k)) lByKey.set(k, []); lByKey.get(k).push(r); }
-    out.landing = U.card({ title: latam ? 'Landing · go.think4ever.com without /rocket, /lovable, /ready, /anything and /start' : `Landing · ${c.landingLabel}`, right: U.srcPill('ga4', 'entry page'),
+    out.landing = U.card({ title: latam ? 'Landing · go.think4ever.com without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : `Landing · ${c.landingLabel}`, right: U.srcPill('ga4', 'entry page'),
       sub: lSessions ? `${U.fmt(lSessions)} sessions · ${U.fmt(lMine)} with ${withCamp} · ${U.fmt(lSessions - lMine)} ${latam ? 'with a Rocket, Lovable, Anything.com or Global launch campaign' : 'with no UTM or another campaign'} · English ${U.fmt(lSessions - lEs)} · /es ${U.fmt(lEs)} · ${win}` : win,
       body: !utmSnap ? U.awaiting('ga4') : !lGroups.length ? U.empty(`No sessions on ${latam ? landingName : c.landingLabel} in these dates`, `The ${U.esc(c.name)} campaign ${startWord(c)} on ${U.esc(U.dshort(c.start))}.`) : U.table([
         { t: 'Source / medium', f: (r) => `${U.esc(r.source)} / ${U.esc(r.medium)}` },
@@ -674,7 +674,7 @@
       + (A.landingCards ? A.ui.section('Sign-up attempts', `Whether each origin of ${A.ui.esc(c.name)} visits tries to sign up (GA4, the dates picked)`, A.landingCards.attempts(c.key)) : ''),
     social: (c) => soon(c) + pieces(c) + (A.postsCard ? A.postsCard(c.key) : ''),
     landing: (c, k) => soon(c)
-      + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable, /ready, /anything and /start' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
+      + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
       + (A.landingScope ? A.landingScope(c.key) : ''),
   };
   function mount(el) {
