@@ -15,6 +15,8 @@ const auth = require('./lib/auth');
 const MS_VARS = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AUTH_REDIRECT_URI'];
 const msauth = MS_VARS.every((k) => String(process.env[k] || '').trim()) ? require('./lib/msauth') : null;
 const ads = require('./lib/adloader');
+const media = require('./lib/media');
+const adaccess = require('./lib/adaccess');
 const executive = require('./lib/executive');
 const targets = require('./lib/targets');
 const funnels = require('./lib/funnels');
@@ -25,6 +27,8 @@ const dailyFunnel = require('./lib/dailyFunnel');
 const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
+const { separateRocket } = require('./lib/latamScope');
+const campaignMap = require('./lib/campaignMap');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -68,7 +72,7 @@ app.get('/api/data', async (req, res, next) => {
     const clean = (rows) => rows.map(({ _at, ...r }) => r);
     res.json({
       generated_at: new Date().toISOString(),
-      metrics: clean(await store.list('metric')),
+      metrics: clean(separateRocket(await store.list('metric'))),
       snapshots: clean(await store.list('snapshot')),
       events: clean(await store.list('event')),
       notes: clean(await store.list('note')),
@@ -125,7 +129,7 @@ app.get('/api/daily-funnel', async (req, res, next) => {
     if (month != null && !dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
     res.json(dailyFunnel.build({
       month, now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
       snapshots: await store.list('snapshot'), sources: await sourcesView(),
     }));
   } catch (e) { next(e); }
@@ -138,7 +142,7 @@ app.get('/api/month-review', async (req, res, next) => {
     if (!dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
     const input = {
       now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
       snapshots: await store.list('snapshot'), sources: await sourcesView(),
     };
     res.json(monthReview.build({ cur: dailyFunnel.build({ ...input, month }), prev: dailyFunnel.build({ ...input, month: monthReview.prevMonth(month) }) }));
@@ -278,99 +282,296 @@ app.delete('/api/notes/:id', async (req, res, next) => {
   catch (e) { next(e); }
 });
 
-// Ad loader (task 124): pieces, checklist and API payloads. Test mode unless AD_LOADER_LIVE=1.
-const view = (a) => { const { _at, ...p } = a; return { ...p, id: a._k, updated: _at, check: ads.validate(p) }; };
+// Ad loader (task 124, multi-network spec 2026-11-30): pieces with one version per network, checklist, previews seen,
+// approvals tied to the content hash, payloads and the manual package. Test mode unless AD_LOADER_LIVE=1.
+const adNow = () => new Date().toISOString();
+// One version as the page needs it: its checklist, status, hash, final URL, the approvals that still count and which
+// previews the person asking has seen on this content.
+function variantView(p, net, v, user) {
+  const hash = ads.contentHash(p, net, v);
+  const check = ads.validateVariant(p, net, v);
+  const mine = (v.viewed || {})[user] || {};
+  return {
+    ...v, network: net, hash, check, status: ads.variantStatus(check), final_url: ads.finalUrl(p, v, net),
+    signoffs: ads.validSignoffs(v, hash, p.created_by), viewed: undefined, prune_on: ads.pruneOn(p, v),
+    seen: Object.fromEntries(ads.DEVICES.map((d) => [d, mine[d] === hash])), live: ads.liveReady(net),
+  };
+}
+const view = (a, user) => {
+  const { _at, ...p } = a;
+  const variants = ads.variantsOf(p);
+  const out = {};
+  for (const net of ads.NETWORK_ORDER) if (variants[net]) out[net] = variantView(p, net, variants[net], user);
+  const piece = { ...p };
+  for (const k of ['platform', 'format', 'headline', 'primary_text', 'description', 'cta', 'creative_url', 'utm_source', 'utm_medium', 'keywords', 'interests', 'age_min', 'age_max', 'signoffs', 'signed_by']) delete piece[k];
+  return { ...piece, id: a._k, updated: _at, variants: out };
+};
 async function adList() {
   if (!(await store.count('adseed'))) {
-    for (const [i, ex] of ads.EXAMPLES.entries()) await store.upsert('ad', `ex-${i + 1}`, { ...ex, status: 'draft', created_by: 'example', created_at: new Date().toISOString() });
-    await store.upsert('adseed', 'done', { at: new Date().toISOString() });
+    for (const [i, ex] of ads.EXAMPLES.entries()) await store.upsert('ad', `ex-${i + 1}`, { ...ex, status: 'draft', created_by: 'example', created_at: adNow() });
+    await store.upsert('adseed', 'done', { at: adNow() });
   }
-  return (await store.list('ad')).map(view);
+  return store.list('ad');
 }
 async function adGet(id) { return (await store.list('ad')).find((a) => a._k === id); }
+const adSave = async (id, piece) => { const { _k, _at, ...rest } = piece; await store.upsert('ad', id, rest); return adGet(id); };
+const NETWORK_INFO = Object.fromEntries(ads.NETWORK_ORDER.map((k) => {
+  const N = ads.NETWORKS[k];
+  const formats = Object.fromEntries(Object.entries(N.formats).map(([f, F]) => [f, { ...F, requirements: ads.mediaRequirements(k, f) }]));
+  return [k, { label: N.label, kind: N.kind, legacy: !!N.legacy, utm: N.utm, formats, texts: N.texts, cta: N.cta, preview: N.preview, access: N.access }];
+}));
+// Deletes from disk the files no piece points to any more.
+async function sweepMedia(ids) {
+  if (!ids || !ids.length) return;
+  const used = ads.mediaInUse(await store.list('ad'));
+  for (const id of ids) if (!used.has(id)) media.remove(id);
+}
 
+app.get('/ad-media/:mid', (req, res) => {
+  const f = media.fileOf(req.params.mid);
+  if (!f || !media.exists(req.params.mid)) return res.status(404).json({ error: 'not found' });
+  if (req.query.download) res.attachment(String(req.query.name || req.params.mid).replace(/[^\p{L}\p{N} ._()-]+/gu, '_').slice(0, 120) || req.params.mid);
+  res.sendFile(f, { headers: { 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+});
+// What each network lets the dashboard do with ads, asked read-only (Google with validateOnly): nothing is created.
+// Kept for a minute so repeated clicks do not call the networks again.
+let accessCache = { at: 0, data: null };
+app.get('/api/ads/access', async (req, res, next) => {
+  try {
+    if (!accessCache.data || Date.now() - accessCache.at > 60e3) accessCache = { at: Date.now(), data: await adaccess.checkAll() };
+    res.json(accessCache.data);
+  } catch (e) { next(e); }
+});
 app.get('/api/ads', async (req, res, next) => {
   try {
     res.json({
-      pieces: await adList(), personas: ads.PERSONAS, limits: ads.LIMITS, budget_cap: Number(process.env.AD_BUDGET_CAP_USD || 50),
-      live: Object.fromEntries(ads.PLATFORMS.map((p) => [p, ads.liveReady(p)])), mode: process.env.AD_LOADER_LIVE === '1' ? 'live' : 'test',
+      pieces: (await adList()).map((a) => view(a, req.user)), personas: ads.PERSONAS, networks: NETWORK_INFO, order: ads.NETWORK_ORDER,
+      signoffs: ads.SIGNOFF_NAMES, budget_cap: Number(process.env.AD_BUDGET_CAP_USD || 50), me: req.user, keep_days: ads.keepDays(),
+      live: Object.fromEntries(ads.NETWORK_ORDER.map((k) => [k, ads.liveReady(k)])), mode: process.env.AD_LOADER_LIVE === '1' ? 'live' : 'test',
     });
   } catch (e) { next(e); }
 });
+// A new piece: the shared fields plus, optionally, the networks to prepare a version for.
 app.post('/api/ads', async (req, res, next) => {
   try {
-    const p = ads.clean(req.body || {});
+    const p = ads.cleanPiece(req.body || {});
     if (!p.name) return res.status(400).json({ error: 'The piece needs a name' });
     const id = `ad-${Date.now().toString(36)}`;
-    const now = new Date().toISOString();
-    // A new piece starts without approvals: whoever loads it does not approve it.
-    const signoffs = Object.fromEntries(ads.SIGNOFFS.map((s) => [s, false]));
-    await store.upsert('ad', id, { ...p, signoffs, signed_by: {}, example: false, status: 'draft', created_by: req.user, created_at: now, log: [{ at: now, user: req.user, action: 'loaded' }] });
-    res.status(201).json(view({ ...(await adGet(id)) }));
+    const now = adNow();
+    let piece = { ...p, variants: {}, example: false, status: 'draft', created_by: req.user, created_at: now, log: [{ at: now, user: req.user, action: 'loaded' }] };
+    for (const net of (Array.isArray(req.body.networks) ? req.body.networks : []).filter((n) => ads.NETWORKS[n])) piece = ads.applyVariantEdit(piece, net, {}, req.user, now).piece;
+    res.status(201).json(view(await adSave(id, piece), req.user));
   } catch (e) { next(e); }
 });
+// Shared fields, archive and restore.
 app.put('/api/ads/:id', async (req, res, next) => {
   try {
     const prev = await adGet(req.params.id);
     if (!prev) return res.status(404).json({ error: 'not found' });
-    const { _k, _at, ...rest } = prev;
-    const { signoffs: asked, ...p } = ads.clean(req.body || {});
-    const now = new Date().toISOString();
-    const log = [...(rest.log || [])];
-    const norm = (v) => (v == null ? '' : String(v));
-    const changed = ads.CONTENT.filter((k) => k in p && norm(p[k]) !== norm(rest[k]));
-    let signoffs = { ...(rest.signoffs || {}) }, signed_by = { ...(rest.signed_by || {}) };
-    if (changed.length) {
-      // Anything that changes what goes out clears the approvals, so they always refer to the final version.
-      if (ads.SIGNOFFS.some((s) => signoffs[s])) log.push({ at: now, user: req.user, action: `edited ${changed.join(', ')}; approvals cleared` });
-      else log.push({ at: now, user: req.user, action: `edited ${changed.join(', ')}` });
-      signoffs = Object.fromEntries(ads.SIGNOFFS.map((s) => [s, false])); signed_by = {};
-    } else if (asked) {
-      for (const s of ads.SIGNOFFS) {
-        if (asked[s] && !signoffs[s]) {
-          if (req.user === rest.created_by) return res.status(403).json({ error: 'Whoever loads a piece does not approve it. Ask another person.' });
-          if (Object.values(signed_by).includes(req.user)) return res.status(403).json({ error: 'You already gave one approval on this piece; each approval comes from a different person.' });
-          signoffs[s] = true; signed_by[s] = req.user; log.push({ at: now, user: req.user, action: `approved as ${ads.SIGNOFF_NAMES[s]}` });
-        } else if (!asked[s] && signoffs[s]) {
-          signoffs[s] = false; delete signed_by[s]; log.push({ at: now, user: req.user, action: `withdrew the ${ads.SIGNOFF_NAMES[s]} approval` });
-        }
-      }
-    }
-    const status = ['draft', 'archived'].includes(req.body.status) ? req.body.status : rest.status;
-    if (status !== rest.status) log.push({ at: now, user: req.user, action: status === 'archived' ? 'archived' : 'restored' });
-    if (!changed.length && p.notes !== undefined && norm(p.notes) !== norm(rest.notes)) log.push({ at: now, user: req.user, action: 'edited notes' });
-    await store.upsert('ad', req.params.id, { ...rest, ...p, signoffs, signed_by, status, example: !!rest.example, updated_by: req.user, log: log.slice(-100) });
-    res.json(view(await adGet(req.params.id)));
+    if (prev.example) return res.status(409).json({ error: 'Example pieces are not edited; use one as a starting point.' });
+    const now = adNow();
+    const { piece, cleared } = ads.applyPieceEdit(prev, req.body || {}, req.user, now);
+    const status = ['draft', 'archived'].includes((req.body || {}).status) ? req.body.status : prev.status;
+    if (status !== prev.status) piece.log = [...piece.log, { at: now, user: req.user, action: status === 'archived' ? 'archived' : 'restored' }];
+    if (status === 'archived' && prev.status !== 'archived') piece.archived_at = now;
+    if (status !== 'archived') delete piece.archived_at;
+    piece.status = status; piece.updated_by = req.user;
+    res.json({ ...view(await adSave(req.params.id, piece), req.user), cleared });
   } catch (e) { next(e); }
 });
-// Every active piece with its checklist and payload, for loading by hand while the API access is pending.
+// One network version: create or edit (PUT), remove (DELETE).
+app.put('/api/ads/:id/variants/:net', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    if (prev.example) return res.status(409).json({ error: 'Example pieces are not edited; use one as a starting point.' });
+    const r = ads.applyVariantEdit(prev, req.params.net, req.body || {}, req.user, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json({ ...view(await adSave(req.params.id, r.piece), req.user), cleared: r.cleared });
+  } catch (e) { next(e); }
+});
+app.delete('/api/ads/:id/variants/:net', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    if (prev.example) return res.status(409).json({ error: 'Example pieces are not edited.' });
+    const r = ads.removeVariant(prev, req.params.net, req.user, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    const saved = await adSave(req.params.id, r.piece);
+    await sweepMedia(((ads.variantsOf(prev)[req.params.net] || {}).media || []).map((m) => m.id));
+    res.json(view(saved, req.user));
+  } catch (e) { next(e); }
+});
+// Creative files. The browser asks first with what it measured, so a file that does not fit is not sent at all; then
+// the file is streamed to data/media (MEDIA_DIR), measured from its bytes and refused if it does not fit the format.
+const factsOf = (b) => ({ kind: String(b.mime || '').startsWith('video/') ? 'video' : 'image', mime: String(b.mime || ''), bytes: Number(b.bytes) || 0, width: Number(b.width) || 0, height: Number(b.height) || 0, duration_s: Number(b.duration_s) || 0 });
+app.post('/api/ads/:id/variants/:net/media/check', async (req, res, next) => {
+  try {
+    const a = await adGet(req.params.id);
+    const v = a && ads.variantsOf(a)[req.params.net];
+    if (!v) return res.status(404).json({ error: 'not found' });
+    res.json(ads.mediaProblems(req.params.net, v.format, factsOf(req.body || {})));
+  } catch (e) { next(e); }
+});
+app.post('/api/ads/:id/variants/:net/media', async (req, res, next) => {
+  let up = null;
+  try {
+    const prev = await adGet(req.params.id);
+    const v = prev && ads.variantsOf(prev)[req.params.net];
+    if (!v) return res.status(404).json({ error: 'not found' });
+    if (prev.example) return res.status(409).json({ error: 'Example pieces are not edited; use one as a starting point.' });
+    const limit = ads.mediaMaxBytes(req.params.net, v.format);
+    if (!limit) return res.status(409).json({ error: (ads.mediaProblems(req.params.net, v.format, {}).problems[0]) || 'This format takes no file.' });
+    const declared = Number(req.get('content-length') || 0);
+    if (declared > limit) { res.set('Connection', 'close'); return res.status(413).json({ error: `The file weighs ${Math.round(declared / 1048576)} MB; this format takes up to ${Math.round(limit / 1048576)} MB.` }); }
+    up = await media.receive(req, limit);
+    const m = media.measure(up.tmp);
+    if (m.error) { media.discard(up.tmp); return res.status(422).json({ error: m.error, problems: [m.error] }); }
+    let name = 'creative';
+    try { name = decodeURIComponent(req.get('x-file-name') || 'creative'); } catch (e) { /* keep the default name */ }
+    name = name.replace(/[^\p{L}\p{N} ._()-]+/gu, '_').slice(0, 120) || 'creative';
+    const meta = { id: `${up.sha256.slice(0, 16)}.${m.ext}`, name };
+    for (const k of ['kind', 'mime', 'bytes', 'width', 'height', 'duration_s', 'fps', 'codec', 'audio', 'animated']) if (m[k] !== undefined) meta[k] = m[k];
+    Object.assign(meta, { at: adNow(), by: req.user });
+    const fresh = await adGet(req.params.id); // the upload can take minutes; apply it to the piece as it is now
+    const r = ads.addMedia(fresh, req.params.net, meta, req.user, adNow());
+    if (r.error) { media.discard(up.tmp); return res.status(r.status).json({ error: r.error, problems: r.problems || [] }); }
+    media.commit(up.tmp, up.sha256, m.ext);
+    up = null;
+    const saved = await adSave(req.params.id, r.piece);
+    await sweepMedia(r.removed);
+    res.status(201).json({ ...view(saved, req.user), cleared: r.cleared, uploaded: meta.id });
+  } catch (e) {
+    if (up) { try { media.discard(up.tmp); } catch (err) { /* already gone */ } }
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+// The preview image the browser made of a file: a small JPG or PNG kept after the original is deleted.
+app.post('/api/ads/:id/variants/:net/media/:mid/thumb', async (req, res, next) => {
+  let up = null;
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    up = await media.receive(req, 300 * 1024);
+    const m = media.measure(up.tmp);
+    if (m.error || !['png', 'jpg'].includes(m.ext) || m.width > 1024 || m.height > 1024) { media.discard(up.tmp); up = null; return res.status(422).json({ error: 'The preview must be a JPG or PNG of 1024 px or less.' }); }
+    const thumb = `${up.sha256.slice(0, 16)}.${m.ext}`;
+    const r = ads.setThumb(await adGet(req.params.id), req.params.net, req.params.mid, thumb);
+    if (r.error) { media.discard(up.tmp); up = null; return res.status(r.status).json({ error: r.error }); }
+    media.commit(up.tmp, up.sha256, m.ext);
+    up = null;
+    const saved = await adSave(req.params.id, r.piece);
+    await sweepMedia(r.removed);
+    res.json(view(saved, req.user));
+  } catch (e) {
+    if (up) { try { media.discard(up.tmp); } catch (err) { /* already gone */ } }
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    next(e);
+  }
+});
+// Loaded in the network by hand: the ad id it got. From then the originals are deleted after keep_days.
+app.put('/api/ads/:id/variants/:net/loaded', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    const r = ads.markLoaded(prev, req.params.net, { user: req.user, ad_id: (req.body || {}).ad_id }, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(view(await adSave(req.params.id, r.piece), req.user));
+  } catch (e) { next(e); }
+});
+app.delete('/api/ads/:id/variants/:net/loaded', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    const r = ads.unmarkLoaded(prev, req.params.net, req.user, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(view(await adSave(req.params.id, r.piece), req.user));
+  } catch (e) { next(e); }
+});
+// Deletes the originals that are due: the record is saved first, then the file goes, so a failure leaves a spare file
+// and never a version pointing to a missing one.
+async function pruneMedia() {
+  try {
+    const pieces = await store.list('ad');
+    const ids = ads.mediaToPrune(pieces, adNow());
+    if (!ids.length) return;
+    for (const p of pieces) { const next = ads.markPruned(p, ids, adNow()); if (next) await adSave(p._k, next); }
+    for (const id of ids) media.remove(id);
+    console.log(`Ad loader: deleted ${ids.length} original file(s) loaded or archived more than ${ads.keepDays()} days ago`);
+  } catch (e) { console.error('Ad loader media cleanup failed:', e.message); }
+}
+app.delete('/api/ads/:id/variants/:net/media/:mid', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    if (prev.example) return res.status(409).json({ error: 'Example pieces are not edited.' });
+    const r = ads.removeMedia(prev, req.params.net, req.params.mid, req.user, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    const saved = await adSave(req.params.id, r.piece);
+    await sweepMedia(r.removed);
+    res.json({ ...view(saved, req.user), cleared: r.cleared });
+  } catch (e) { next(e); }
+});
+// The person opened the desktop or mobile preview at full size: needed before they can approve that content.
+app.put('/api/ads/:id/variants/:net/viewed', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    const r = ads.recordView(prev, req.params.net, req.user, (req.body || {}).device, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(view(await adSave(req.params.id, r.piece), req.user));
+  } catch (e) { next(e); }
+});
+// approve | withdraw | changes, for one role on one version.
+app.put('/api/ads/:id/variants/:net/approval', async (req, res, next) => {
+  try {
+    const prev = await adGet(req.params.id);
+    if (!prev) return res.status(404).json({ error: 'not found' });
+    const { role, action, comment } = req.body || {};
+    const r = ads.applyApproval(prev, req.params.net, { user: req.user, role, action, comment }, adNow());
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.json(view(await adSave(req.params.id, r.piece), req.user));
+  } catch (e) { next(e); }
+});
+// What to load by hand: texts, creative, final URL, targeting, budget, the steps in the network and the payload.
+app.get('/api/ads/:id/variants/:net/manual', async (req, res, next) => {
+  try {
+    const a = await adGet(req.params.id);
+    if (!a) return res.status(404).json({ error: 'not found' });
+    const v = ads.variantsOf(a)[req.params.net];
+    if (!v) return res.status(404).json({ error: 'not found' });
+    res.json({ ...ads.manualPackage(a, req.params.net, v), check: ads.validateVariant(a, req.params.net, v), exported_at: adNow() });
+  } catch (e) { next(e); }
+});
+// Every active version with its checklist and package, for loading by hand while the API access is pending.
 app.get('/api/ads/export', async (req, res, next) => {
   try {
-    const out = (await adList()).filter((v) => v.status !== 'archived' && !v.example)
-      .map((v) => ({ name: v.name, persona: v.persona, platform: v.platform, ready: v.check.ok, to_fix: v.check.checks.filter((c) => !c.ok).map((c) => c.fix), final_url: ads.finalUrl(v), payload: ads.payloads(v) }));
-    res.json({ exported_at: new Date().toISOString(), mode: 'test', pieces: out });
+    const out = [];
+    for (const a of await adList()) {
+      if (a.status === 'archived' || a.example) continue;
+      for (const [net, v] of Object.entries(ads.variantsOf(a))) {
+        const check = ads.validateVariant(a, net, v);
+        out.push({ ...ads.manualPackage(a, net, v), ready: check.ok, to_fix: check.checks.filter((c) => !c.ok && c.kind !== 'warn').map((c) => c.fix) });
+      }
+    }
+    res.json({ exported_at: adNow(), mode: 'test', versions: out });
   } catch (e) { next(e); }
 });
-app.get('/api/ads/:id/payload', async (req, res, next) => {
+// Sending: refused in test mode, for examples and for versions without a full checklist and three approvals. Live
+// connectors are switched on per network when its access and tokens exist; until then this route explains what is missing.
+app.post('/api/ads/:id/variants/:net/send', async (req, res, next) => {
   try {
     const a = await adGet(req.params.id);
     if (!a) return res.status(404).json({ error: 'not found' });
-    const v = view(a);
-    res.json({ id: v.id, name: v.name, platform: v.platform, final_url: ads.finalUrl(v), check: v.check, live: ads.liveReady(v.platform), payload: ads.payloads(v) });
-  } catch (e) { next(e); }
-});
-// Sending: refused in test mode, refused for examples and for pieces that fail the checklist. Live connectors are
-// switched on when the platform access and tokens exist; until then this route only explains what is missing.
-app.post('/api/ads/:id/send', async (req, res, next) => {
-  try {
-    const a = await adGet(req.params.id);
-    if (!a) return res.status(404).json({ error: 'not found' });
-    const v = view(a);
-    if (v.example) return res.status(409).json({ error: 'Example pieces are never sent.' });
-    if (!v.check.ok) return res.status(409).json({ error: `Checklist incomplete: ${v.check.total - v.check.passed} item(s) to fix.` });
-    const live = ads.liveReady(v.platform);
+    if (a.example) return res.status(409).json({ error: 'Example pieces are never sent.' });
+    const v = ads.variantsOf(a)[req.params.net];
+    if (!v) return res.status(404).json({ error: 'not found' });
+    const check = ads.validateVariant(a, req.params.net, v);
+    if (!check.ok) return res.status(409).json({ error: `Checklist incomplete: ${check.total - check.passed} item(s) to fix.` });
+    const live = ads.liveReady(req.params.net);
     if (!live.ready) return res.status(409).json({ error: live.why });
-    res.status(501).json({ error: 'Live sending for this platform is enabled once the connector is tested with the real account. Load it by hand with the payload meanwhile.' });
+    res.status(501).json({ error: 'Live sending for this network is enabled once its connector is tested with the real account. Load it by hand with the package meanwhile.' });
   } catch (e) { next(e); }
 });
 
@@ -388,9 +589,14 @@ async function autoSync() {
   }
   // After the connectors: new accounts to Meta (dry unless META_CAPI_TEST_CODE or META_CAPI_LIVE=1).
   if (metaCapi.configured()) {
-    try { const r = await runCapi(); console.log('capi', r.mode, 'eligible', r.eligible, 'sent', r.sent, 'received', r.events_received || 0, JSON.stringify(r.skipped)); }
+    try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
+  // Last: which campaign each section read in the last 3 days (lib/campaignMap.js), names and sums only.
+  try {
+    const map = campaignMap.campaignMap({ metrics: await store.list('metric'), snapshots: await store.list('snapshot') });
+    for (const line of campaignMap.logLines(map)) console.log(line);
+  } catch (e) { console.warn('campaign map skipped:', e.message); }
 }
 
 (async () => {
@@ -407,11 +613,17 @@ async function autoSync() {
   }
   const n = await seed(liveSources);
   if (n) console.log(`Seed loaded for ${n} source(s)`);
-  app.listen(PORT, () => console.log(`Growth dashboard (${store.kind}) listening on ${PORT}${msauth ? ` (Sign in with Microsoft)${msauth.describe()}` : auth.configured() ? '' : ' (locked: DASH_USERS not set)'}`));
+  const server = app.listen(PORT, () => console.log(`Growth dashboard (${store.kind}) listening on ${PORT}${msauth ? ` (Sign in with Microsoft)${msauth.describe()}` : auth.configured() ? '' : ' (locked: DASH_USERS not set)'}`));
+  server.requestTimeout = 30 * 60 * 1000; // a 200 MB video over a slow connection takes several minutes
+  setTimeout(pruneMedia, 60 * 1000);
+  setInterval(pruneMedia, 6 * 3600e3);
   if (process.env.AUTO_SYNC === '0') {
     console.log('Automatic connector sync disabled; use Sync now to refresh data.');
     return;
   }
   void autoSync();
   setInterval(autoSync, Math.max(1, Number(process.env.SYNC_EVERY_HOURS || 6)) * 3600e3);
+  // New accounts to Meta on their own timer too (CAPI_EVERY_MINUTES, default 30), so they arrive within
+  // about half an hour instead of in 6-hour batches. One run at a time; capi_sent prevents resends.
+  metaCapi.startSchedule({ runJob: () => runCapi() });
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });

@@ -85,9 +85,10 @@
   // draws the 100% goal as a horizontal line. With either, the scale reaches them so the gap is honest.
   // `fit` scales the axis to the actual values: the pace line is clipped at the top and the goal line
   // is left out, so a month far below its goal still shows its daily shape.
-  C.goalProgress = ({ dates, values, goal, planned, pace, goalLine = false, fit = false, focus = null, label = 'LATAM 500K goal', unit = 'sign-ups' }) => {
+  // pctAxis false (Overview): no right % axis and no line over the bar tops, which only repeated the bars.
+  C.goalProgress = ({ dates, values, goal, planned, pace, goalLine = false, fit = false, focus = null, label = 'LATAM 500K goal', unit = 'sign-ups', pctAxis: showPct = true }) => {
     if (!dates.length || !(goal > 0)) return U.empty('No goal to chart yet', 'The 500K plan sets the line this chart measures against.', 'chart-column');
-    const W = 1000, H = 292, L = 54, R = 68, T = 18, B = 256;
+    const W = 1000, H = 292, L = 54, R = showPct ? 68 : 16, T = 18, B = 256;
     const pending = !values.some((v) => v != null);
     const reach = pace ? Math.max(0, ...pace.map((v) => Number(v) || 0)) : 0;
     const maxLeft = fit && !pending
@@ -109,7 +110,7 @@
       const v = (maxLeft * k) / 4, yy = y(v).toFixed(1);
       g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/>`;
       g += `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${U.esc(U.fmt(v))}</text>`;
-      g += `<text class="axis-pct" x="${W - R + 10}" y="${(y(v) + 4).toFixed(1)}" text-anchor="start">${U.esc(planned ? U.fmt((maxRight * k) / 4) : pctAxis((maxRight * k) / 4))}</text>`;
+      if (showPct) g += `<text class="axis-pct" x="${W - R + 10}" y="${(y(v) + 4).toFixed(1)}" text-anchor="start">${U.esc(planned ? U.fmt((maxRight * k) / 4) : pctAxis((maxRight * k) / 4))}</text>`;
     }
     const pts = [];
     // `focus` = { from, to }: a band marks those days and the bars outside them are dimmed.
@@ -133,7 +134,7 @@
       const planPoints = dates.map((d, j) => `${(L + j * step + step / 2).toFixed(2)},${(B - (planned[j] / goal) * (B - T)).toFixed(2)}`);
       g += `<polyline class="goal-line" points="${planPoints.join(' ')}"><title>Planned sign-ups · right axis</title></polyline>`;
       dates.forEach((d, j) => { g += `<circle class="goal-dot" cx="${(L + j * step + step / 2).toFixed(2)}" cy="${(B - (planned[j] / goal) * (B - T)).toFixed(2)}" r="3.2"><title>${U.esc(`${U.dshort(d)} · ${U.fmt(planned[j])} planned sign-ups`)}</title></circle>`; });
-    } else if (pts.length) g += `<polyline class="goal-line" points="${pts.join(' ')}"/>`;
+    } else if (pts.length && showPct) g += `<polyline class="goal-line" points="${pts.join(' ')}"/>`;
     if (pace) {
       const pp = dates.map((d, j) => `${(L + j * step + step / 2).toFixed(2)},${y(Number(pace[j]) || 0).toFixed(2)}`);
       g += `<clipPath id="goal-clip"><rect x="${L}" y="${T}" width="${W - L - R}" height="${B - T}"/></clipPath><polyline class="goal-pace" clip-path="url(#goal-clip)" points="${pp.join(' ')}"><title>Required pace: goal × day ÷ days in month</title></polyline>`;
@@ -144,7 +145,7 @@
       g += `<text class="goal-target-label" x="${L + 6}" y="${(y(goal) - 6).toFixed(1)}">Goal ${U.esc(U.fmt(goal))}</text>`;
     }
     dates.forEach((d, j) => {
-      if (planned || values[j] == null) return;
+      if (planned || values[j] == null || !showPct) return;
       const v = Number(values[j]) || 0;
       const cx = (L + j * step + step / 2).toFixed(2);
       g += `<circle class="goal-dot" cx="${cx}" cy="${y(v).toFixed(2)}" r="3.2"><title>${U.esc(`${U.dshort(d)} · ${U.fmt(v)} ${unit} · ${pctAxis(v / goal)} of goal`)}</title></circle>`;
@@ -154,7 +155,8 @@
       if (j % every === 0) g += `<text x="${(L + j * step + step / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${U.esc(U.dshort(d))}</text>`;
     });
     if (pending) g += `<text x="${W / 2}" y="${(T + B) / 2}" text-anchor="middle">Actual pending</text>`;
-    const legend = `<div class="goal-legend"><span class="swatch-bar">Month-to-date ${U.esc(unit)} (left axis)</span><span class="swatch-line">${planned ? 'Planned cumulative sign-ups' : `% of ${U.esc(U.fmt(goal))} goal`} (right axis)</span>${pace ? '<span class="swatch-pace">Required pace</span>' : ''}${goalLine && goal <= maxLeft ? `<span class="swatch-goal">Goal ${U.esc(U.fmt(goal))}</span>` : ''}</div>`;
+    const legend = !showPct ? `<div class="goal-legend"><span class="swatch-bar">Month-to-date ${U.esc(unit)}</span>${pace && !fit ? '<span class="swatch-pace">Required pace</span>' : ''}${goalLine && goal <= maxLeft ? `<span class="swatch-goal">Goal ${U.esc(U.fmt(goal))}</span>` : ''}</div>`
+      : `<div class="goal-legend"><span class="swatch-bar">Month-to-date ${U.esc(unit)} (left axis)</span><span class="swatch-line">${planned ? 'Planned cumulative sign-ups' : `% of ${U.esc(U.fmt(goal))} goal`} (right axis)</span>${pace ? '<span class="swatch-pace">Required pace</span>' : ''}${goalLine && goal <= maxLeft ? `<span class="swatch-goal">Goal ${U.esc(U.fmt(goal))}</span>` : ''}</div>`;
     return `<div class="chart-scroll"><svg class="chart-svg goal-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${U.esc(label)}">${g}</svg></div>${legend}`;
   };
 
@@ -249,12 +251,17 @@
   // step %: the next step compares with the last step before it.
   const prevOf = (steps, k) => { let j = k - 1; while (j >= 0 && steps[j].aside) j--; return j; };
   C.prevStep = prevOf;
+  // The part of a step that comes from the step above (pctN), when the step also holds people the step above never
+  // reported: clicks to the landing from links of past ads, with no impressions in these dates.
+  const rateN = (s) => (s.pctN != null ? s.pctN : s.n);
+  // past.label / past.nowLabel name the two parts when they are not earlier ads and ads of these dates (the Rocket tab).
+  const pastNote = (s) => (s.past ? `${U.pct(s.past.share, 0)} ${s.past.label || 'from earlier ads'}` : '');
   C.weakest = (steps) => {
     let worst = -1, wv = Infinity;
     for (let k = 1; k < steps.length; k++) {
       const p = prevOf(steps, k);
       if (p < 0 || steps[k].aside || steps[k].kind === 'rate' || steps[k].separate || steps[p].kind === 'rate') continue;
-      const a = steps[p].n, b = steps[k].n;
+      const a = steps[p].n, b = rateN(steps[k]);
       if (a == null || b == null || !a || b > a) continue;
       if (b / a < wv) { wv = b / a; worst = k; }
     }
@@ -275,11 +282,14 @@
     'Projects created': { pct: 0.4, basis: '7-day activation, median about 41.7% and average 37.5% (Userpilot)' },
   };
   // The actual-vs-target box: the % and its target at the same size, a meter between them and a short verdict.
-  const verdictBox = (cls, big, head, sub, target, fill) => {
+  // foot: an optional line under the numbers that says what the % divides.
+  // edge: which two funnel steps the % compares ("Step 3 → 4"), so the box is never read as the next transition
+  // (on a phone it stacks above its own step: app.css, added 2026-12-07).
+  const verdictBox = (cls, big, head, sub, target, fill, foot, edge) => {
     const meter = target != null ? `<span class="fv-meter" aria-hidden="true"><i style="width:${Math.round(Math.max(0, Math.min(1, fill || 0)) * 100)}%"></i></span>` : '';
     const goal = target != null ? `<span class="fv-target"><span class="sr-only">target </span>${U.esc(target)}</span>` : '';
     return `<div class="funnel-verdict ${cls}"><span class="fv-head"><b>${U.esc(head)}</b>${sub ? `<small>${U.esc(sub)}</small>` : ''}</span>`
-      + `<span class="fv-nums${target != null ? '' : ' no-target'}"><span class="fv-pct"><span class="sr-only">actual </span>${U.esc(big)}</span>${meter}${goal}</span></div>`;
+      + `<span class="fv-nums${target != null ? '' : ' no-target'}"><span class="fv-pct"><span class="sr-only">actual </span>${U.esc(big)}</span>${meter}${goal}</span>${foot ? `<span class="fv-foot">${U.esc(foot)}</span>` : ''}${edge ? `<span class="fv-edge">${U.esc(edge)}</span>` : ''}</div>`;
   };
   // One rate against a target outside the funnel, with the funnel's thresholds: on target at the target, close
   // from 80% of it, below under that. compact = the table-cell size (class is-compact).
@@ -304,24 +314,29 @@
     if (k === 0) return s.n == null ? block('is-empty', '–', 'No data yet', 'not zero') : note('Start of the funnel');
     if (s.aside) return note('Reference · not part of the %');
     if (s.kind === 'rate' || s.separate) return note(s.bridge || 'Separate path');
-    const p = prevOf(steps, k), a = steps[p].n, b = s.n;
+    const p = prevOf(steps, k), a = steps[p].n, b = rateN(s);
     const vs = p === k - 1 ? '' : `vs ${steps[p].name}`;
-    if (a == null || b == null) return block('is-empty', '–', 'No data yet', 'not zero', tgt, 0);
-    if (a && b > a) {
-      const r = b / a;
-      return block('is-over', r >= 1.5 ? `${r.toFixed(1)}×` : `+${Math.round((r - 1) * 100)}%`, 'More than the step above', s.why || 'not comparable', tgt != null ? '–' : null, 0);
+    const edge = `Step ${p + 1} → ${k + 1}`;
+    if (a == null || b == null) return block('is-empty', '–', 'No data yet', 'not zero', tgt, 0, null, edge);
+    // A step that also holds people from earlier ads says what its % divides, under the numbers.
+    const foot = s.past ? `${U.fmt(b)} ${s.past.unit} ÷ ${U.fmt(a)} ${s.past.base}` : null;
+    const box = (cls, big, head, sub, target, fill) => verdictBox(cls, big, head, sub, target, fill, foot, edge);
+    // More people than the step above, also when the step above is 0 (no ratio then: show how many more).
+    if (b > a) {
+      const r = a ? b / a : null;
+      return box('is-over', r == null ? `+${U.fmt(b)}` : r >= 1.5 ? `${r.toFixed(1)}×` : `+${Math.round((r - 1) * 100)}%`, 'More than the step above', s.why || 'not comparable', tgt != null ? '–' : null, 0);
     }
     const kp = a ? b / a : 0;
     const big = U.pct(kp, kp && kp < 0.001 ? 2 : 1);
-    if (tgt == null) return block('is-plain', big, 'continue', vs);
+    if (tgt == null) return box('is-plain', big, 'continue', vs);
     const fill = kp / s.target;
-    if (kp >= s.target) return block('is-met', big, 'On target', vs, tgt, 1);
-    if (kp >= s.target * 0.8) return block('is-close', big, 'Close to target', vs, tgt, fill);
+    if (kp >= s.target) return box('is-met', big, 'On target', vs, tgt, 1);
+    if (kp >= s.target * 0.8) return box('is-close', big, 'Close to target', vs, tgt, fill);
     const times = kp ? s.target / kp : Infinity;
     const gap = !kp ? 'No one continued' : times >= 2 ? `${Math.round(times)}× below target` : 'Below target';
     const head = k === weak ? 'Biggest leak' : gap;
     const sub = [k === weak ? gap : '', vs].filter(Boolean).join(' · ');
-    return block(`is-below${k === weak ? ' is-weak' : ''}`, big, head, sub, tgt, fill);
+    return box(`is-below${k === weak ? ' is-weak' : ''}`, big, head, sub, tgt, fill);
   }
   C.funnel = (steps, label = 'Independent measurement stages', opts = {}) => {
     const baseStep = steps.find((s) => s.kind !== 'rate' && s.n != null);
@@ -337,10 +352,10 @@
         if (s.kind === 'rate' || s.separate || s.aside) h += `<div class="funnel-conn"><span class="conn-note">${U.icon('arrow-down')} ${U.esc(s.bridge || (s.kind === 'rate' ? 'Rate for the step above' : s.aside ? 'Not part of the step %' : 'Separate path'))}</span></div>`;
         else {
           const p = prevOf(steps, k);
-          const a = steps[p].n, b = s.n;
-          const vs = p === k - 1 ? '' : ` vs ${steps[p].name}`;
+          const a = steps[p].n, b = rateN(s);
+          const vs = `${p === k - 1 ? '' : ` vs ${steps[p].name}`}${s.past ? ` · ${pastNote(s)}` : ''}`;
           if (a == null || b == null) h += `<div class="funnel-conn pending"><span class="keep">${U.icon('arrow-down')} –</span><span class="conn-note">Step-to-step % appears once ${U.esc(b == null ? s.src : steps[p].src)} sends data</span></div>`;
-          else if (a && b > a) {
+          else if (b > a) {
             // A step larger than the one above is a different group, not a conversion above 100%.
             h += `<div class="funnel-conn is-over"><span class="keep">${U.icon('arrow-down')} ${U.fmt(b)} vs ${U.fmt(a)}${U.esc(vs)}</span><span class="conn-note">More than the step above: ${U.esc(s.over || 'a different source, not a subset of the step above')}</span></div>`;
           } else {
@@ -360,7 +375,16 @@
         : rate
           ? `${U.pct(s.n)}${s.em ? `<em>${U.esc(s.em)}</em>` : ''}`
           : `${U.fmt(s.n)}${s.aside ? `<em>${U.esc(s.em || 'events')}</em>` : !verdicts && !restarted && denom ? `<em>${U.pct(s.n / denom)}</em>` : ''}`;
-      h += `<div class="funnel-step${s.aside ? ' is-aside' : ''}" role="listitem"><span class="funnel-idx">${k + 1}</span><span class="funnel-name">${U.esc(s.name)}<small>${U.esc(s.src)}</small></span><div class="funnel-track${pend ? ' pending' : ''}">${pend ? '' : `<div class="funnel-fill" style="width:${w.toFixed(2)}%"></div>`}</div><span class="funnel-count">${count}</span>${verdicts ? verdict(steps, k, weak) : ''}</div>`;
+      // A step with people from earlier ads splits its bar: solid for the part of these dates, striped for the rest.
+      const split = !pend && !rate && s.past && denom;
+      const width = (v) => Math.min(100, Math.max(0, (v / denom) * 100)).toFixed(2);
+      const bar = split
+        ? `<div class="funnel-bar"><div class="funnel-track is-split">${s.past.current ? `<div class="funnel-fill" style="width:${width(s.past.current)}%"></div>` : ''}<div class="funnel-fill is-past" style="width:${width(s.past.visits)}%"></div></div>`
+          + `<div class="funnel-legend"><span class="fl-now">${U.fmt(s.past.current)} ${U.esc(s.past.nowLabel || 'from these dates')}</span><span class="fl-past">${U.fmt(s.past.visits)} ${U.esc(s.past.label || 'from earlier ads')}</span></div></div>`
+        : `<div class="funnel-track${pend ? ' pending' : ''}">${pend ? '' : `<div class="funnel-fill" style="width:${w.toFixed(2)}%"></div>`}</div>`;
+      h += `<div class="funnel-step${s.aside ? ' is-aside' : ''}" role="listitem"><span class="funnel-idx">${k + 1}</span><span class="funnel-name">${U.esc(s.name)}<small>${U.esc(s.src)}</small></span>${bar}<span class="funnel-count">${count}</span>${verdicts ? verdict(steps, k, weak) : ''}</div>`;
+      // detail: HTML the caller opens in place under the step (Overview: where the landing sessions came from).
+      if (s.detail) h += `<div class="funnel-detail" role="listitem">${s.detail}</div>`;
     });
     return `<div class="funnel${verdicts ? ' has-verdicts' : ''}" role="list" aria-label="${U.esc(label)}">${h}</div>`;
   };

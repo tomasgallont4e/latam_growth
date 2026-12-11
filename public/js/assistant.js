@@ -1,7 +1,23 @@
 'use strict';
 (function (A) {
-  const state = { ready: null, model: '', statusRequested: false, statusError: '', question: '', answer: '', answerPeriod: null, error: '', loading: false, insightKey: '', insightStatus: 'idle', insightText: '', insightData: null, insightError: '', insightPeriod: '', insightSeq: 0, insightPreparing: false };
+  const state = { ready: null, model: '', statusRequested: false, statusError: '', question: '', answer: '', answerPeriod: null, error: '', loading: false, insightKey: '', insightStatus: 'idle', insightText: '', insightData: null, insightError: '', insightPeriod: '', insightSeq: 0, insightPreparing: false, tab: 'all' };
   const finite = (value) => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  // Every campaign and all of Think4Ever (2026-12-09), read for the Overview funnel window (A.campaignBrief,
+  // views/campaign.js). Built once per data load, window, goal month and test filter: the page asks for it on every render.
+  let briefsKey = '', briefsValue = [];
+  const tabs = () => [{ key: 'all', name: 'All of Think4Ever' }, ...((A.channels && A.channels.CAMPAIGNS) || []).map((c) => ({ key: c.key, name: c.name }))];
+  function campaignBriefs() {
+    if (!A.campaignBrief || !A.overviewWindow || !A.channels) return [];
+    const S = A.S, w = A.overviewWindow();
+    const key = JSON.stringify([S.data && S.data.generated_at, w.from, w.to, S.goalMonth, !!S.exInt]);
+    if (key === briefsKey) return briefsValue;
+    const out = [];
+    for (const t of tabs()) {
+      try { out.push(A.campaignBrief(t.key, w.from, w.to)); } catch (e) { out.push({ key: t.key, name: t.name, status: 'live', from: w.from, to: w.to, funnel: [], error: 'Could not be read' }); }
+    }
+    briefsKey = key; briefsValue = out;
+    return out;
+  }
   function context() {
     const S = A.S, D = A.D, ga = D.ga() || {}, paid = D.paidTotals() || {};
     const countries = new Map();
@@ -50,6 +66,7 @@
       executive_funnel: executiveSummary,
       // The 7-step funnel exactly as the Overview draws it (same window and numbers the reader sees).
       overview_funnel: A.overviewFunnel ? A.overviewFunnel() : null,
+      campaigns: campaignBriefs(),
     };
   }
   function inlineMarkdown(value) {
@@ -76,15 +93,26 @@
     if (state.ready === false) return 'Not configured · set ANTHROPIC_API_KEY in the Think4Ever service variables.';
     return state.statusError ? 'Assistant setup could not be checked.' : 'Checking assistant setup…';
   }
-  // The decision goes first and stands out; each finding then says what it means, why and what to do.
+  // The decision goes first and stands out; then one tab per campaign (all of Think4Ever first) with what works, what
+  // does not and what to do next. The tab picked is also what follow-up questions are about (focus).
+  const VERDICT = { working: ['good', 'Working'], mixed: ['warn', 'Mixed'], not_working: ['bad', 'Not working'], too_early: ['neutral', 'Too early'] };
+  const tabName = (key) => (tabs().find((t) => t.key === key) || { name: key }).name;
   function insightReport(x) {
     const e = A.ui.esc;
-    const finding = (f) => `<li><b class="insight-headline">${e(f.headline)}</b><p>${e(f.meaning)}</p>${f.likely_cause ? `<p class="insight-cause"><span>Why</span>${e(f.likely_cause)}</p>` : ''}${f.action ? `<p class="insight-action"><span>Do</span>${e(f.action)}</p>` : ''}</li>`;
-    return `<div class="insight-suggestion" role="note"><span class="insight-kicker">Decision for this week</span><p>${e(x.suggestion)}</p></div><ol class="insight-findings">${x.findings.map(finding).join('')}</ol>`;
+    const keys = x.sections.map((sec) => sec.campaign);
+    const pick = keys.includes(state.tab) ? state.tab : keys[0];
+    const sec = x.sections.find((s) => s.campaign === pick);
+    const pill = (v) => { const [cls, word] = VERDICT[v] || VERDICT.mixed; return `<span class="insight-verdict v-${cls}">${e(word)}</span>`; };
+    const list = (cls, title, items, empty) => `<div class="insight-col ${cls}"><h4>${e(title)}</h4>${items.length ? `<ul>${items.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : `<p class="insight-none">${e(empty)}</p>`}</div>`;
+    const tabsHtml = `<div class="insight-tabs" role="tablist" aria-label="Campaign">${x.sections.map((s) => `<button type="button" role="tab" class="insight-tab${s.campaign === pick ? ' on' : ''}" aria-selected="${s.campaign === pick}" data-insight-tab="${e(s.campaign)}">${e(tabName(s.campaign))} ${pill(s.verdict)}</button>`).join('')}</div>`;
+    return `<div class="insight-suggestion" role="note"><span class="insight-kicker">Decision for this week</span><p>${e(x.decision)}</p></div>${tabsHtml}`
+      + `<div class="insight-section" role="tabpanel"><p class="insight-headline">${pill(sec.verdict)} <b>${e(sec.headline)}</b></p><div class="insight-cols">`
+      + list('c-good', "What's working", sec.working, 'Nothing clear yet.') + list('c-bad', "What's not working", sec.not_working, 'Nothing clear yet.') + list('c-next', 'Next steps', sec.next_steps, 'No action yet.')
+      + '</div></div>';
   }
   function insightPanel() {
     if (state.ready === false) return '<div class="growth-insight-state">Overview insights need the server-side ANTHROPIC_API_KEY.</div>';
-    if (state.insightStatus === 'loading' || state.insightPreparing) return '<div class="growth-insight-state" role="status">Analyzing Overview data…</div>';
+    if (state.insightStatus === 'loading' || state.insightPreparing) return '<div class="growth-insight-state" role="status">Reviewing every campaign… about a minute.</div>';
     if (state.insightStatus === 'error') return `<div class="growth-insight-state growth-assistant-error" role="alert">${A.ui.esc(state.insightError || 'Insights could not be generated.')}</div><button class="btn btn-secondary btn-sm" type="button" data-insights-retry>Retry insights</button>`;
     if (state.insightStatus === 'ready' && state.insightText) return `${state.insightData ? insightReport(state.insightData) : `<div class="growth-assistant-report">${richText(state.insightText)}</div>`}<div class="growth-insight-meta">Funnel window · ${A.ui.esc(state.insightPeriod)}${state.insightModel ? ` · ${A.ui.esc(state.insightModel)}` : ''}</div><button class="btn btn-ghost btn-sm" type="button" data-insights-retry>Refresh insights</button>`;
     return '<div class="growth-insight-state">Insights will be generated automatically for this Overview period.</div>';
@@ -97,23 +125,26 @@
         : state.loading ? '<div class="growth-assistant-answer" aria-live="polite">Thinking about your question…</div>' : '';
     const disabled = state.loading || state.ready === false ? ' disabled' : '';
     const body = `<div class="growth-assistant-status" role="status">${U.esc(cardStatus())}</div>
-      <section class="growth-insights" aria-label="Automatic Overview insights"><div class="growth-insights-heading"><div><b>Overview insights</b><span>What the funnel means and what to do</span></div>${state.insightStatus === 'loading' ? '<span class="insight-pulse">Analyzing</span>' : ''}</div>
+      <section class="growth-insights" aria-label="Automatic Overview insights"><div class="growth-insights-heading"><div><b>Campaign review</b><span>What is working, what is not and what to do next, for each campaign and all of Think4Ever</span></div>${state.insightStatus === 'loading' ? '<span class="insight-pulse">Analyzing</span>' : ''}</div>
         ${insightPanel()}</section>
       <form id="growth-assistant-form" class="growth-assistant-form">
-        <label for="growth-assistant-question">Ask a follow-up</label>
-        <textarea id="growth-assistant-question" name="question" maxlength="800" rows="2" placeholder="Why is this channel dominant, and what should we check?" required>${U.esc(state.question)}</textarea>
+        <div class="growth-assistant-ask"><label for="growth-assistant-question">Ask a follow-up</label>
+          <label class="field growth-assistant-focus"><span>About</span><select id="growth-assistant-focus" name="focus" aria-label="Campaign the question is about">${tabs().map((t) => `<option value="${U.esc(t.key)}"${t.key === state.tab ? ' selected' : ''}>${U.esc(t.name)}</option>`).join('')}</select></label></div>
+        <textarea id="growth-assistant-question" name="question" maxlength="800" rows="2" placeholder="Which platform should get more budget, and which piece should we stop?" required>${U.esc(state.question)}</textarea>
         <div class="growth-assistant-actions"><button class="btn btn-primary" type="submit"${disabled}>Ask assistant</button>
-          <button class="btn btn-secondary" type="button" data-assistant-prompt="Review the 7-step funnel on this page: which step loses the most versus the previous one, what explains it from the data, and what to verify next.">Review funnel</button>
-          <button class="btn btn-secondary" type="button" data-assistant-prompt="Using the 7-step funnel and the acquisition totals: how many impressions and clicks to the landing in total, which ad platform and which GA4 channel brought the most people to the landing, and which channel performs best and why?">Compare channels</button></div>
+          <button class="btn btn-secondary" type="button" data-assistant-prompt="Where should the next dollar go? Compare cost per account by platform, piece and country for this campaign, and say what to scale and what to stop.">Where to spend</button>
+          <button class="btn btn-secondary" type="button" data-assistant-prompt="Compare this window with the one before: which funnel steps and costs moved, and what explains it from the data?">What changed</button>
+          <button class="btn btn-secondary" type="button" data-assistant-prompt="Review the 7-step funnel of this campaign: which step loses the most versus the previous one, what explains it from the data, and what to verify next.">Review funnel</button></div>
       </form>
-      ${answer}<p class="growth-assistant-note">Overview analysis runs automatically when the selected data changes. It sends aggregated data to Anthropic, not raw person records. This app does not save the conversation; 10 requests per minute. Do not include personal data or API keys in follow-up questions.</p>`;
-    return U.card({ cls: 'chart-card growth-assistant-card', title: 'Growth assistant', sub: 'Executive findings for the selected period, channels, countries and funnel.', body });
+      ${answer}<p class="growth-assistant-note">The review runs automatically when the data or the funnel window changes, and reads every campaign: funnel, ad platforms, channels, pieces, countries, Google Ads campaigns and the month goal, against the window just before. It sends aggregated data to Anthropic, not raw person records. This app does not save the conversation; 10 requests per minute. Do not include personal data or API keys in follow-up questions.</p>`;
+    return U.card({ cls: 'chart-card growth-assistant-card', title: 'Growth assistant', sub: 'Follows each campaign and all of Think4Ever in the funnel window.', body });
   }
-  async function ask(question) {
+  async function ask(question, focus = state.tab) {
     const snapshot = context();
-    state.question = String(question || '').trim(); state.loading = true; state.answer = ''; state.error = ''; state.answerPeriod = `${snapshot.period.from} to ${snapshot.period.to}`;
+    const w = snapshot.overview_funnel || snapshot.period;
+    state.question = String(question || '').trim(); state.loading = true; state.answer = ''; state.error = ''; state.answerPeriod = `${tabName(focus)} · ${w.window || `${snapshot.period.from} to ${snapshot.period.to}`}`;
     try {
-      const result = await A.api('api/assistant/ask', { method: 'POST', body: JSON.stringify({ mode: 'question', question: state.question, context: snapshot }) });
+      const result = await A.api('api/assistant/ask', { method: 'POST', body: JSON.stringify({ mode: 'question', question: state.question, focus, context: snapshot }) });
       state.answer = String(result.answer || '');
       return result;
     } catch (error) {
@@ -138,7 +169,7 @@
     rerender();
     try {
       const result = await A.api('api/assistant/ask', { method: 'POST', body: JSON.stringify({
-        mode: 'insights', question: 'Interpret this funnel for the team: the one decision for this week, then the three findings that matter most, each with what it means, the likely cause and the action.', context: snapshot,
+        mode: 'insights', question: 'Review each campaign and all of Think4Ever for the team: the one decision for this week, then for each campaign what is working, what is not and what to do next.', context: snapshot,
       }) });
       if (sequence !== state.insightSeq) return;
       if (JSON.stringify(context()) !== key) {
@@ -146,7 +177,7 @@
       }
       state.insightText = String(result.answer || '');
       state.insightModel = String(result.model || '');
-      state.insightData = result.insights && result.insights.suggestion && Array.isArray(result.insights.findings) ? result.insights : null;
+      state.insightData = result.insights && result.insights.decision && Array.isArray(result.insights.sections) && result.insights.sections.length ? result.insights : null;
       state.insightStatus = state.insightText ? 'ready' : 'error';
       if (!state.insightText) state.insightError = 'The model returned no findings.';
     } catch (error) {
@@ -158,15 +189,24 @@
     el.addEventListener('submit', async (event) => {
       if (event.target.id !== 'growth-assistant-form') return;
       event.preventDefault();
-      const question = String(new FormData(event.target).get('question') || '').trim();
+      const form = new FormData(event.target);
+      const question = String(form.get('question') || '').trim();
       if (!question || state.loading || state.ready === false) return;
-      const pending = ask(question);
+      if (tabs().some((t) => t.key === form.get('focus'))) state.tab = form.get('focus');
+      const pending = ask(question, state.tab);
       if (A.S.tab === 'overview') A.render();
       try { await pending; } catch { /* the safe message is kept in state */ }
       if (A.S.tab === 'overview') A.render();
     });
+    el.addEventListener('change', (event) => {
+      if (event.target.id !== 'growth-assistant-focus') return;
+      state.question = String((document.getElementById('growth-assistant-question') || {}).value || state.question);
+      state.tab = event.target.value; rerender();
+    });
     el.addEventListener('click', (event) => {
       if (event.target.closest('[data-insights-retry]')) { state.insightStatus = 'idle'; state.insightKey = ''; void generateInsights(true); return; }
+      const tab = event.target.closest('[data-insight-tab]');
+      if (tab) { state.question = String((document.getElementById('growth-assistant-question') || {}).value || state.question); state.tab = tab.dataset.insightTab; rerender(); return; }
       const button = event.target.closest('[data-assistant-prompt]');
       if (!button) return;
       state.question = button.dataset.assistantPrompt || '';
@@ -182,5 +222,5 @@
         .finally(() => rerender());
     } else if (state.ready === true) void generateInsights();
   }
-  A.assistant = { context, render, ask, generateInsights, mount, state, richText };
+  A.assistant = { context, render, ask, generateInsights, mount, state, richText, campaignBriefs };
 })(window.App);

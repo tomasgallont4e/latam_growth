@@ -120,7 +120,7 @@ function dashboard(stored = {}, hash = '') {
     },
   } });
   App.testLoad = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
-  for (const file of ['paid.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js', 'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/form.js', 'views/acquisition.js', 'app.js']) {
+  for (const file of ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js', 'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/form.js', 'views/acquisition.js', 'app.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
   }
   App.S.from = '2026-10-01'; App.S.to = '2026-10-28';
@@ -488,7 +488,7 @@ test('period comparison uses the last two fully covered buckets for each selecte
   assert.equal(A.D.periods('2026-10-01', '2026-10-28')[0].label, 'Oct 1–4');
 });
 
-test('Overview opens with the 500K goal hero and section links, without the old three key cards', () => {
+test('Overview opens with the 500K goal strip and section links, without the old three key cards', () => {
   const A = dashboard();
   A.S.from = '2026-10-01'; A.S.to = '2026-10-28';
   A.S.data.goalPlan = require('../lib/targets').DEFAULT_PLAN;
@@ -499,9 +499,11 @@ test('Overview opens with the 500K goal hero and section links, without the old 
   A.S.data.snapshots.push({ ...available('posthog', 'account_coverage'), rows: [{ available: true }] });
   const html = A.views.overview.render();
   assert.doesNotMatch(html, /overview-key-card|People on the landing|three key numbers/);
-  assert.match(html, /acct-hero-card/);
+  assert.match(html, /class="card ov-status"/);
   assert.match(html, /LATAM 500K goal/);
   assert.match(html, /Monthly history/);
+  assert.ok(html.indexOf('ov-status') < html.indexOf('Funnel · 7 steps') && html.indexOf('Funnel · 7 steps') < html.indexOf('ov-trend-card'), 'goal strip, then the funnel, then the daily chart');
+  assert.doesNotMatch(html, /class="axis-pct"|\(right axis\)/, 'no right % axis on the Overview chart');
   assert.match(html, /class="ov-links"/);
   for (const go of ['acquisition', 'conversion', 'product', 'executive', 'targets']) assert.ok(html.includes(`data-go="${go}"`), go);
   assert.doesNotMatch(html, /Visit-to-sign-up|conversion rate|Campaign funnel/i);
@@ -526,15 +528,16 @@ test('Overview 7-step funnel shows % between steps, the weakest step and the cou
     { ...metric('posthog', 'ph_accounts', 21, 'External'), dim: 'account_type' },
     { ...metric('posthog', 'ph_accounts', 9, 'Internal'), dim: 'account_type' },
     { ...metric('posthog', 'ph_accounts_geo', 12, 'Colombia'), dim: 'country' },
-    { ...metric('posthog', 'ph_event', 7, 'project_created'), dim: 'event' },
+    // Step 7 reads unique projects of non-Internal people by first-touch UTM (unit 'project'), not ph_event.
+    { ...metric('posthog', 'ph_projects_utm', 7, 'facebook|paid_social|launch|p01'), dim: 'utm' },
   ];
-  A.S.data.snapshots.push({ ...available('posthog', 'account_coverage'), rows: [{ available: true }] });
+  A.S.data.snapshots.push({ ...available('posthog', 'account_coverage'), rows: [{ available: true }] }, { ...available('posthog', 'projects_utm_coverage'), rows: [{ available: true, unit: 'project' }] });
   const html = A.views.overview.render();
   assert.match(html, /Funnel · 7 steps/);
   assert.match(html, /Logins/);
   assert.match(html, /Product usage not synced yet/);
   assert.doesNotMatch(html, /Credits loaded/);
-  assert.match(html, /Biggest leak/);
+  assert.doesNotMatch(html, /<p class="card-note"><b>Biggest leak/, 'no leak sentence under the funnel');
   assert.match(html, /class="funnel has-verdicts"/);
   assert.match(html, /Reference · not part of the %/);
   assert.match(html, /vs Accounts created<\/small>/, 'projects compare with accounts, skipping logins');
@@ -559,8 +562,8 @@ test('Overview accounts for the selected period follow Group by inside the selec
     at({ ...metric('posthog', 'ph_accounts', 9, 'Internal'), dim: 'account_type' }, '2026-10-28'),
   ];
   A.S.data.snapshots.push({ ...available('posthog', 'account_coverage'), rows: [{ available: true }] });
-  const period = (html) => Number((html.match(/acct-hero-period[\s\S]*?acct-hero-actual">([\d,]+)</) || [])[1].replace(/,/g, ''));
-  const monthNum = (html) => Number((html.match(/acct-hero-now[\s\S]*?acct-hero-actual">([\d,]+)</) || [])[1].replace(/,/g, ''));
+  const period = (html) => Number((html.match(/ov-stat-period[\s\S]*?ov-stat-num">([\d,]+)</) || [])[1].replace(/,/g, ''));
+  const monthNum = (html) => Number((html.match(/ov-stat-month[\s\S]*?ov-stat-num">([\d,]+)</) || [])[1].replace(/,/g, ''));
   A.S.grain = 'day';
   const day = A.views.overview.render();
   assert.match(day, /Selected period/);
@@ -589,8 +592,8 @@ test('Overview: dates typed in From/To set the accounts card, the pace chart and
     at({ ...metric('posthog', 'ph_accounts', 5, 'Internal'), dim: 'account_type' }, '2026-11-12'),
   ];
   A.S.data.snapshots.push({ ...available('posthog', 'account_coverage'), to: '2026-11-13', rows: [{ available: true }] });
-  const period = (html) => Number((html.match(/acct-hero-period[\s\S]*?acct-hero-actual">([\d,]+)</) || [])[1].replace(/,/g, ''));
-  const monthNum = (html) => Number((html.match(/acct-hero-now[\s\S]*?acct-hero-actual">([\d,]+)</) || [])[1].replace(/,/g, ''));
+  const period = (html) => Number((html.match(/ov-stat-period[\s\S]*?ov-stat-num">([\d,]+)</) || [])[1].replace(/,/g, ''));
+  const monthNum = (html) => Number((html.match(/ov-stat-month[\s\S]*?ov-stat-num">([\d,]+)</) || [])[1].replace(/,/g, ''));
   const funnelAccounts = (w) => A.D.sum('posthog', 'ph_accounts', (r) => r.dim === 'account_type' && r.dim_value !== 'Internal', w.from, w.to);
   // Month picked, Group by Daily: the preset (the To day) still applies.
   A.S.from = '2026-11-01'; A.S.to = '2026-11-13'; A.S.grain = 'day'; A.S.ovWin = 'grain';
@@ -604,10 +607,11 @@ test('Overview: dates typed in From/To set the accounts card, the pace chart and
   assert.equal(period(html), 10, 'accounts created in the typed dates, internal excluded');
   assert.equal(period(html), funnelAccounts(win), 'same number as step 5 of the funnel');
   assert.equal(monthNum(html), 13, 'the Month total stays next to it');
-  assert.match(html, /acct-hero-top is-range/);
+  assert.match(html, /ov-status-row is-range/);
+  assert.ok(html.indexOf('ov-stat-period') < html.indexOf('ov-stat-month'), 'the typed dates lead the strip');
   assert.match(html, /Selected dates · Accounts created/);
-  assert.match(html, /follows From\/To at the top/);
-  assert.match(html, /2026-11-10 to 2026-11-13 · From\/To at the top/);
+  assert.match(html, /Nov 10 – Nov 13 · the dates typed at the top/);
+  assert.match(html, /Nov 10 – Nov 13 covers the dates typed at the top\./);
   assert.match(html, /class="goal-focus"/);
   assert.ok((html.match(/goal-col is-dim/g) || []).length >= 1, 'days outside the typed dates are dimmed');
   // The assistant receives the same seven steps and window the page draws.
@@ -616,7 +620,8 @@ test('Overview: dates typed in From/To set the accounts card, the pace chart and
   assert.equal(fed.steps.find((x) => x.step === 'Accounts created').value, 10);
   // Step 4 split by HubSpot form: Developer Network registrations read apart from the landing sign-up.
   A.S.data.events = [{ kind: 'form_signup', date: '2026-11-12', form: 'T4E – Early Builders Colombia' }, { kind: 'form_signup', date: '2026-11-13', form: 'T4E – Early Builders Colombia' }, { kind: 'form_signup', date: '2026-11-13', form: 'T4E – Landing Signup LATAM' }, { kind: 'form_signup', date: '2026-11-13', form: 'T4E – Landing Signup LATAM', utm_medium: 'test' }, { kind: 'form_signup', date: '2026-11-05', form: 'T4E – Landing Signup LATAM' }];
-  assert.match(A.views.overview.render(), /ov-forms-by-form">HubSpot form submissions: <b>3<\/b> \(Early Builders Colombia 2 · Landing Signup LATAM 1\)\. A separate path, not a funnel step/);
+  assert.doesNotMatch(A.views.overview.render(), /ov-forms-by-form|HubSpot form submissions/, 'no forms line on the card');
+  assert.deepEqual(JSON.parse(JSON.stringify(A.overviewFunnel().forms.map((x) => [x.form, x.submissions]))), [['Early Builders Colombia', 2], ['Landing Signup LATAM', 1]], 'the assistant still gets the forms');
   // Narrower dates move every number together.
   A.S.from = '2026-11-12';
   assert.equal(period(A.views.overview.render()), 4);
@@ -671,9 +676,9 @@ test('Overview and Acquisition compare the two latest complete buckets, not a pa
   ];
   const overview = A.views.overview.render(), acquisition = A.views.acquisition.render();
   assert.match(overview, /data-go="acquisition"/);
-  assert.match(overview, /Last complete Daily period vs previous/);
+  assert.match(overview, /Last full day vs the one before/);
   // Acquisition shows the change on its KPI tiles only; the separate comparison section repeated them.
-  assert.doesNotMatch(acquisition, /Last complete Daily period vs previous/);
+  assert.doesNotMatch(acquisition, /Last full day vs the one before/);
   assert.match(trafficKpis(acquisition), /\+10\.0 pp/);
 });
 
@@ -983,9 +988,9 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
         ['2026-11-04', '', [], 1],
       ] });
     }
-    if (sql.includes('count(DISTINCT') && sql.includes('project_id')) {
+    if (sql.includes('project_key') && sql.includes('left_out')) {
       projectSql = sql;
-      return response({ results: [['2026-11-05', 0, 2], ['2026-11-05', 1, 4]] });
+      return response({ results: [['2026-11-05', 0, '(not set)', 2], ['2026-11-05', 1, '(not set)', 4]] });
     }
     return response({ results: [] });
   });
@@ -999,13 +1004,13 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
   assert.equal(head.rows[0].available, true);
   assert.equal(head.rows[0].accounts, 2);
   const rows = load.snapshots.filter((s) => /^product_usage_\d+$/.test(s.key)).flatMap((s) => s.rows);
-  assert.deepEqual(rows[0], { created: '2026-11-04', first_project: '2026-11-05', signin_days: ['2026-11-05', '2026-11-06'], internal: false });
+  assert.deepEqual(rows[0], { created: '2026-11-04', first_project: '2026-11-05', signin_days: ['2026-11-05', '2026-11-06'], internal: false, paid_started: null, paid_plan: null, paid_cancelled: null });
   assert.equal(rows[1].first_project, null);
   assert.equal(rows[1].internal, true);
   assert.ok(rows.every((r) => !('uid' in r) && !('portal_user_id' in r)), 'no identifiers stored');
   assert.deepEqual(load.snapshots.find((s) => s.key === 'product_projects').rows, [
-    { date: '2026-11-05', internal: false, projects: 2 },
-    { date: '2026-11-05', internal: true, projects: 4 },
+    { date: '2026-11-05', internal: false, campaign_key: 'latam', projects: 2 },
+    { date: '2026-11-05', internal: true, campaign_key: 'latam', projects: 4 },
   ]);
 });
 
@@ -1262,6 +1267,136 @@ test('LinkedIn organic cards take the page metrics and Details no longer repeats
   assert.match(organic, /kpi-value[^>]*>2</);
   assert.doesNotMatch(html, /LinkedIn metrics/);
   assert.match(html, /Meta campaigns/);
+});
+
+test('Top and bottom content ranks LinkedIn posts by engagement and never ranks posts with few impressions', () => {
+  const A = dashboard();
+  A.S.from = '2026-10-01'; A.S.to = '2026-12-04';
+  const post = (d, title, impressions, engagement_rate, extra = {}) => ({ date: d, title, impressions, clicks: 10, ctr: 0.1, reactions: 3, reposts: 1, engagement_rate, ...extra });
+  A.S.data.snapshots = [
+    { source: 'linkedin', key: 'posts', from: '2026-10-01', to: '2026-12-04', rows: [
+      post('2026-12-03', 'Brand new post', 34, 0.47),
+      post('2026-11-28', 'Best post', 170, 0.45, { urn: 'urn:li:share:111', comments: 2 }),
+      post('2026-11-22', 'Worst post', 148, 0.05),
+      post('2026-11-17', 'Second best', 139, 0.3),
+      post('2026-11-13', 'Middle post', 172, 0.1),
+      post('2026-09-20', 'Before the dates', 400, 0.9),
+    ] },
+    { source: 'meta', key: 'organic_coverage', from: '2026-10-01', to: '2026-12-04', rows: [{ facebook: { available: false, reason: 'META_PAGE_ID is not configured.' }, instagram: { available: false, reason: 'META_IG_USER_ID is not configured.' } }] },
+  ];
+  const html = A.views.social.render();
+  const at = html.indexOf('Top and bottom content');
+  assert.ok(at > 0 && at < html.indexOf('LinkedIn organic'), 'the card sits right above LinkedIn organic');
+  const card = html.slice(at, html.indexOf('</section>', at));
+  assert.match(card, /4 of 5 ranked · median 20(\.0)?%/);
+  const pos = (s) => card.indexOf(s);
+  assert.ok(pos('LinkedIn · top 2 · highest engagement') < pos('Best post'));
+  assert.ok(pos('Best post') < pos('Second best') && pos('Second best') < pos('LinkedIn · bottom 2 · lowest engagement first'));
+  assert.ok(pos('LinkedIn · bottom 2') < pos('Worst post') && pos('Worst post') < pos('Middle post'), 'bottom list starts with the lowest engagement');
+  assert.match(card, /href="https:\/\/www\.linkedin\.com\/feed\/update\/urn:li:share:111\/"/);
+  assert.match(card, />Comments</);
+  assert.match(card, /Not ranked yet, under 50 impressions: Dec 3 · Brand new post \(34\)/);
+  assert.doesNotMatch(card, /Before the dates/);
+  assert.match(card, /META_IG_USER_ID is not configured\. META_PAGE_ID is not configured\./);
+  assert.doesNotMatch(card, /NaN|Infinity|undefined/);
+  // A short range with one young post: nothing to rank, the post is still shown.
+  A.S.from = '2026-12-01';
+  const short = A.views.social.render();
+  assert.match(short, /LinkedIn · the only post in these dates · too few with 50\+ impressions to rank; widen the dates/);
+  assert.match(short, /Brand new post/);
+  // No LinkedIn posts and no Meta coverage: no card.
+  assert.doesNotMatch(dashboard().views.social.render(), /Top and bottom content/);
+});
+
+test('Top content ranks by the metric picked in Rank by and lists every post with Show all posts', () => {
+  const post = (d, title, impressions, engagement_rate, ctr, extra = {}) => ({ date: d, title, impressions, clicks: 10, ctr, reactions: 3, reposts: 1, engagement_rate, ...extra });
+  const rows = [
+    post('2026-12-03', 'Brand new post', 34, 0.47, 0.5),
+    post('2026-11-28', 'Best post', 170, 0.45, 0.02, { comments: 2 }),
+    post('2026-11-22', 'Worst post', 148, 0.05, 0.08),
+    post('2026-11-17', 'Second best', 139, 0.3, 0.04),
+    post('2026-11-13', 'Middle post', 172, 0.1, 0.06),
+  ];
+  // Rank by and Show are read from the browser store on every render.
+  const cardOf = (stored, list = rows) => {
+    const A = dashboard(stored);
+    A.S.from = '2026-10-01'; A.S.to = '2026-12-04';
+    A.S.data.snapshots = [{ source: 'linkedin', key: 'posts', from: '2026-10-01', to: '2026-12-04', rows: list }];
+    const html = A.views.social.render();
+    const at = html.indexOf('Top and bottom content');
+    const card = html.slice(at, html.indexOf('</section>', at));
+    assert.doesNotMatch(card, /NaN|Infinity|undefined/);
+    return card;
+  };
+  const order = (card, texts) => { const at = texts.map((t) => card.indexOf(`>${t}<`)); assert.ok(at.every((p, i) => p > 0 && (!i || p > at[i - 1])), texts.join(' > ')); };
+
+  // Defaults: engagement and top and bottom, both selected in the controls; the ranked column is bold.
+  let card = cardOf({});
+  assert.match(card, /<select data-tc="by" aria-label="Rank posts by">/);
+  assert.match(card, /<option value="engagement_rate" selected>Engagement<\/option>/);
+  assert.match(card, /<option value="rank" selected>Top and bottom<\/option>/);
+  assert.match(card, /<option value="comments">Comments<\/option>/, 'Comments is offered when a post has comments');
+  assert.match(card, /<b>45\.0%<\/b>/);
+
+  // Impressions: a count ranks every post, the 34-impression one included.
+  card = cardOf({ 't4e-growth-top-by': 'impressions' });
+  assert.match(card, /<option value="impressions" selected>Impressions<\/option>/);
+  assert.match(card, /ranked by impressions · 5 of 5 ranked · median 148/);
+  order(card, ['LinkedIn · top 2 · highest impressions', 'Middle post', 'Best post', 'LinkedIn · bottom 2 · lowest impressions first', 'Brand new post', 'Second best']);
+  assert.match(card, /<b>172<\/b>/);
+  assert.doesNotMatch(card, /<b>10\.0%<\/b>|Not ranked/);
+
+  // CTR is a rate: posts under 50 impressions stay out of the ranking.
+  card = cardOf({ 't4e-growth-top-by': 'ctr' });
+  assert.match(card, /ranked by CTR · 4 of 5 ranked · median 5\.00%/);
+  order(card, ['LinkedIn · top 2 · highest CTR', 'Worst post', 'Middle post', 'LinkedIn · bottom 2 · lowest CTR first', 'Best post', 'Second best']);
+  assert.match(card, /Not ranked yet, under 50 impressions: Dec 3 · Brand new post \(34\)\./);
+  assert.doesNotMatch(card, />Brand new post</);
+
+  // All posts: every post in the dates, highest first, the unranked one last.
+  card = cardOf({ 't4e-growth-top-show': 'all' });
+  assert.match(card, /<option value="all" selected>All posts<\/option>/);
+  order(card, ['LinkedIn · all 5 posts in these dates · highest engagement first', 'Best post', 'Second best', 'Middle post', 'Worst post', 'Brand new post']);
+  assert.match(card, /Listed last, not ranked \(under 50 impressions\): Dec 3 · Brand new post \(34\)\./);
+  assert.doesNotMatch(card, /LinkedIn · top|LinkedIn · bottom/);
+
+  // Comments reported on one post only: too few to rank by comments, every post still shown.
+  card = cardOf({ 't4e-growth-top-by': 'comments' });
+  assert.match(card, /LinkedIn · all 5 posts in these dates · too few with comments to rank; widen the dates/);
+  order(card, ['Best post', 'Brand new post']);
+
+  // No comments anywhere: no Comments option, and a saved Comments choice falls back to engagement.
+  const noComments = rows.map(({ comments, ...r }) => r);
+  card = cardOf({ 't4e-growth-top-by': 'comments' }, noComments);
+  assert.doesNotMatch(card, /value="comments"|>Comments</);
+  assert.match(card, /ranked by engagement rate · 4 of 5 ranked/);
+});
+
+test('Top content leaves Rocket posts to the Rocket tab and shows what each post is, its piece and a preview', () => {
+  const A = dashboard();
+  A.S.from = '2026-10-01'; A.S.to = '2026-12-04';
+  const post = (d, title, impressions, extra = {}) => ({ date: d, title, impressions, clicks: 10, ctr: 0.1, reactions: 3, reposts: 1, engagement_rate: 0.2, media: 'image', ...extra });
+  A.S.data.snapshots = [{ source: 'linkedin', key: 'posts', from: '2026-10-01', to: '2026-12-04', rows: [
+    post('2026-12-03', 'Rocket by campaign', 120, { urn: 'urn:li:share:301', link: 'https://go.think4ever.com/rocket', utm_campaign: 'from-rocket', utm_content: 'li-company-1203' }),
+    post('2026-12-01', 'Rocket by landing', 90, { urn: 'urn:li:ugcPost:302', link: 'https://go.think4ever.com/rocket/es', utm_campaign: '' }),
+    post('2026-12-02', 'LATAM carousel', 200, { urn: 'urn:li:ugcPost:303', media: 'images', link: 'https://go.think4ever.com/latam', utm_campaign: 'launch_latam_202611', utm_content: 'carousel_es' }),
+    post('2026-11-20', 'Short link', 150, { link_unread: true }),
+    post('2026-11-11', 'No link', 80, { media: 'video' }),
+  ] }];
+  const html = A.views.social.render();
+  const at = html.indexOf('Top and bottom content');
+  const card = html.slice(at, html.indexOf('</section>', at));
+  // The two Rocket posts (by campaign, by the /rocket landing) are in the Rocket tab; the three others are ranked here.
+  assert.doesNotMatch(card, /Rocket by campaign|Rocket by landing/);
+  assert.match(card, /LinkedIn page posts published Oct 1 – Dec 4 · ranked by engagement rate · 3 of 3 ranked/);
+  assert.match(card, />LATAM carousel<\/a><button type="button" class="post-preview" data-preview="urn:li:ugcPost:303" aria-expanded="false">Preview<\/button><br><small class="text-muted">images · piece <code>carousel_es<\/code><\/small>/);
+  assert.match(card, /<span>No link<\/span><br><small class="text-muted">video<\/small>/, 'no urn: no preview');
+  assert.match(card, /are in the Rocket tab: 2 in these dates\. 1 post has a link the sync could not read, so it stays in Social and Paid\./);
+  assert.doesNotMatch(card, /NaN|undefined/);
+  for (const r of [{ utm_campaign: 'From_Rocket_search_es' }, { link: 'https://go.think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocket/es/' }]) assert.equal(A.isRocketPost(r), true, JSON.stringify(r));
+  for (const r of [{ link: 'https://think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocketship' }, { utm_campaign: 'launch_latam_202611' }, {}]) assert.equal(A.isRocketPost(r), false, JSON.stringify(r));
+  assert.equal(typeof A.views.social.mount, 'function');
+  assert.equal(typeof A.bindPosts, 'function');
 });
 
 test('country columns accumulate within the month and restart on the 1st', () => {
@@ -1760,7 +1895,151 @@ test('Overview groups by week by default and splits impressions to clicks by ad 
   assert.match(html, /Google Ads<\/td><td class="td-num">2,000<\/td><td class="td-num">60 <small class="text-muted">clicks<\/small><\/td><td class="td-num"><b>3\.00%<\/b>/);
   const fed = A.overviewFunnel();
   assert.equal(fed.steps[0].value, 12000, 'the channel rows add up to the funnel impressions');
-  assert.equal(fed.steps[1].value, 140, 'and to the funnel clicks');
+  assert.equal(fed.steps[1].step, 'Clicks to the landing');
+  assert.equal(fed.steps[1].value, null, 'without the GA4 landing UTM report step 2 is unavailable, never the platform clicks');
+  assert.match(fed.steps[1].note, /GA4 landing UTM report does not cover these dates/);
+});
+
+test('Overview has no click split line; the network table lives in Social and Paid', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
+  const d = '2026-11-12';
+  const win = { from: '2026-10-01', to: '2026-11-24', pulled_at: '2026-11-24T12:00:00Z' };
+  A.S.data.metrics.push(
+    { source: 'google_ads', metric: 'ad_impressions', value: 64109, date: d, dim_value: 'Gmail' },
+    { source: 'google_ads', metric: 'ad_clicks', value: 1144, date: d, dim_value: 'Gmail' },
+    { source: 'linkedin', metric: 'post_impressions', value: 9000, date: d },
+    { source: 'linkedin', metric: 'post_clicks', value: 300, date: d },
+  );
+  A.S.data.snapshots.push(
+    { source: 'google_ads', key: 'ad_click_detail', ...win, rows: [{ available: true }] },
+    { source: 'google_ads', key: 'ad_click_detail_1', ...win, rows: [
+      { date: d, campaign: 'Gmail', device: 'MOBILE', network: 'GMAIL', kind: 'image', clicks: 986 },
+      { date: d, campaign: 'Gmail', device: 'DESKTOP', network: 'GMAIL', kind: 'image', clicks: 41 },
+      { date: d, campaign: 'Gmail', device: 'TABLET', network: 'GMAIL', kind: 'image', clicks: 17 },
+      { date: d, campaign: 'Gmail', device: 'MOBILE', network: 'GMAIL', kind: 'video', clicks: 100 },
+    ] },
+    { source: 'ga4', key: 'landing_device', ...win, rows: [{ available: true }] },
+    { source: 'ga4', key: 'landing_device_1', ...win, rows: [
+      { date: d, source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611', device: 'mobile', sessions: 386 },
+      { date: d, source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611', device: 'desktop', sessions: 42 },
+      { date: d, source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611', device: 'tablet', sessions: 3 },
+      { date: d, source: 'linkedin', medium: 'social', campaign: '(not set)', device: 'mobile', sessions: 120 },
+    ] },
+  );
+  const html = A.views.overview.render();
+  assert.doesNotMatch(html, /Clicks that open the page → landing sessions, by network|class="ov-click-split"|Ad clicks that load the page/, 'the network table moved to Social and Paid');
+  assert.doesNotMatch(html, /ov-click-split-line/, 'step 2 is visits now, so the click split line is gone');
+  assert.doesNotMatch(html, /Google Ads by device/);
+  const social = A.views.social.render();
+  assert.match(social, /Ad clicks that load the page/);
+  assert.match(social, /Google Ads<\/td><td class="td-num">1,044<\/td>(<td class="td-num"><span class="text-muted">–<\/span><\/td>){3}<td class="td-num">431<\/td><td class="td-num">41\.3% <small class="text-muted">estimate<\/small><\/td>/);
+  assert.match(social, /LinkedIn page<\/td><td class="td-num">300 <small class="text-muted">all post clicks<\/small><\/td>(<td class="td-num"><span class="text-muted">–<\/span><\/td>){3}<td class="td-num">120<\/td><td class="td-num"><span class="text-muted">–<\/span><\/td>/);
+  const fed = A.overviewFunnel();
+  assert.equal(fed.steps[1].value, null, 'step 2 counts visits, so without the GA4 landing UTM report it is unavailable');
+  assert.equal(fed.click_split.networks.find((n) => n.network === 'Google Ads').devices.find((x) => x.device === 'Phone').lost_after_click, 600);
+  assert.equal(fed.click_split.paired_total.lost_after_click, 613);
+});
+
+// Social and Paid · Ad clicks that load the page. Meta clicks before the Meta Pixel (2026-11-18) are left out so
+// clicks and page loads cover the same days.
+function pageLoadFixture(A, { pixel = true } = {}) {
+  A.S.from = '2026-11-10'; A.S.to = '2026-11-23';
+  const win = { from: '2026-10-01', to: '2026-11-24', pulled_at: '2026-11-24T12:00:00Z' };
+  const m = (source, name, value, date, dim_value) => ({ source, metric: name, value, date, dim: 'campaign', dim_value });
+  A.S.data.metrics.push(
+    m('meta', 'ad_impressions', 4000, '2026-11-15', 'Launch A'), m('meta', 'ad_platform_clicks', 150, '2026-11-15', 'Launch A'),
+    m('meta', 'ad_outbound_clicks', 70, '2026-11-15', 'Launch A'),
+    m('meta', 'ad_impressions', 6000, '2026-11-19', 'Launch A'), m('meta', 'ad_platform_clicks', 200, '2026-11-19', 'Launch A'),
+    m('meta', 'ad_outbound_clicks', 120, '2026-11-19', 'Launch A'), m('meta', 'ad_landing_page_views', 84, '2026-11-19', 'Launch A'),
+    m('meta', 'ad_impressions', 3000, '2026-11-21', 'Retarget B'), m('meta', 'ad_platform_clicks', 90, '2026-11-21', 'Retarget B'),
+    m('meta', 'ad_outbound_clicks', 40, '2026-11-21', 'Retarget B'), m('meta', 'ad_landing_page_views', 34, '2026-11-21', 'Retarget B'),
+    m('google_ads', 'ad_impressions', 2000, '2026-11-12', 'Search'), m('google_ads', 'ad_clicks', 100, '2026-11-12', 'Search'),
+  );
+  const u = (date, source, medium, sessions) => ({ date, source, medium, campaign: 'c', content: '(not set)', sessions });
+  A.S.data.snapshots.push(
+    { source: 'meta', key: 'outbound_coverage', ...win, rows: [{ available: true }] },
+    ...(pixel ? [{ source: 'meta', key: 'landing_view_coverage', ...win, rows: [{ available: true, pixel_since: '2026-11-18' }] }] : []),
+    { source: 'ga4', key: 'executive_landing_utm', ...win, rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', ...win, rows: [
+      u('2026-11-15', 'instagram', 'paid_social', 30), u('2026-11-19', 'instagram', 'paid_social', 60), u('2026-11-21', 'facebook', 'paid_social', 20),
+      u('2026-11-12', 'google', 'cpc', 45), u('2026-11-12', '(direct)', '(none)', 500),
+    ] },
+  );
+}
+const cell = (v) => `<td class="td-num">${v}</td>`;
+const none = '<span class="text-muted">–</span>';
+
+test('Social and Paid shows ad clicks that load the page, with the Meta row clipped to the Meta Pixel date', () => {
+  const A = dashboard();
+  pageLoadFixture(A);
+  const html = A.views.social.render();
+  assert.ok(html.indexOf('Ad clicks that load the page') > 0, 'the section is drawn');
+  assert.ok(html.indexOf('Ad clicks that load the page') < html.indexOf('unit costs by paid channel'), 'right after the goals strip, before the unit costs');
+  for (const t of ['Network', 'Clicks that open the page', 'Page loaded', 'Did not load', 'Loaded %', 'GA4 landing sessions', 'Session / click']) assert.ok(html.includes(`>${t}</th>`), t);
+  // Meta from 18 Nov: 160 outbound clicks (the 70 of 15 Nov are left out), 118 page loads, 42 did not load, 73.8%,
+  // 80 GA4 sessions with the Meta UTM (the 30 of 15 Nov are left out), 50.0% session per click.
+  assert.ok(html.includes(`Meta Ads</td>${cell('160')}${cell('118')}${cell('42')}${cell('73.8%')}${cell('80')}${cell('50.0%')}`), 'Meta row');
+  assert.ok(!html.includes(`Meta Ads</td>${cell('230')}`), 'clicks before the pixel are not counted');
+  // Google Ads: normal window, no page loads reported, session per click is an estimate.
+  assert.ok(html.includes(`Google Ads</td>${cell('100')}${cell(none)}${cell(none)}${cell(none)}${cell('45')}${cell('45.0% <small class="text-muted">estimate</small>')}`), 'Google Ads row');
+  assert.match(html, /LinkedIn page <small class="text-muted">No data in these dates<\/small>/);
+  assert.match(html, /Meta: Nov 18 – Nov 23 · Google Ads and LinkedIn: Nov 10 – Nov 23/);
+  assert.match(html, /Meta row counts from 18 Nov, when the Meta Pixel went live\./);
+  assert.match(html, /Page loaded = the Meta Pixel fired on go\.think4ever\.com after the click\. Did not load = the person clicked but the pixel never fired: the page did not finish loading, the person went back first, or the pixel was blocked\./);
+  assert.match(html, /GA4 sessions lower than Page loaded means the page loaded but GA4 did not record the visit with the network&#39;s UTM/);
+  // Meta per campaign, same window, sorted by clicks.
+  assert.match(html, /Meta campaigns · clicks that load the page<span class="count">2 campaigns · Nov 18 – Nov 23<\/span>/);
+  const a = html.indexOf(`Launch A</td>${cell('120')}${cell('84')}${cell('36')}${cell('70.0%')}`);
+  const b = html.indexOf(`Retarget B</td>${cell('40')}${cell('34')}${cell('6')}${cell('85.0%')}`);
+  assert.ok(a > 0 && b > a, 'campaign rows, most clicks first');
+  assert.doesNotMatch(html, /NaN|Infinity/);
+  const section = html.slice(html.indexOf('ad-page-loads'), html.indexOf('unit costs by paid channel'));
+  assert.doesNotMatch(section, /—/, 'no em dashes in the new section');
+});
+
+test('Social and Paid shows – for Meta page loads without the pixel coverage snapshot or before the pixel', () => {
+  const A = dashboard();
+  pageLoadFixture(A, { pixel: false });
+  const html = A.views.social.render();
+  // Without the coverage snapshot the Meta row uses the normal window and leaves the page-load cells empty.
+  assert.ok(html.includes(`Meta Ads</td>${cell('230')}${cell(none)}${cell(none)}${cell(none)}${cell('110')}${cell('47.8%')}`), 'Meta row without pixel data');
+  assert.match(html, /Meta page loads are not available yet: they need the Meta Pixel \(live since 18 Nov\) and the next Meta sync\./);
+  assert.doesNotMatch(html, /Meta row counts from 18 Nov|Meta campaigns · clicks that load the page/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+
+  const B = dashboard();
+  pageLoadFixture(B);
+  B.S.from = '2026-11-01'; B.S.to = '2026-11-16';
+  const before = B.views.social.render();
+  assert.ok(before.includes(`Meta Ads</td>${cell('70')}${cell(none)}${cell(none)}${cell(none)}${cell('30')}`), 'dates before the pixel: clicks shown, page loads –');
+  assert.match(before, /These dates end before 18 Nov, when the Meta Pixel went live, so Meta page loads are not available\./);
+  assert.doesNotMatch(before, /NaN|Infinity/);
+});
+
+test('Social and Paid page loads never show NaN, Infinity or a fake 0', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-18'; A.S.to = '2026-11-23';
+  const win = { from: '2026-10-01', to: '2026-11-24', pulled_at: '2026-11-24T12:00:00Z' };
+  A.S.data.metrics.push(
+    { source: 'meta', metric: 'ad_impressions', value: 500, date: '2026-11-20', dim_value: 'Zero' },
+    { source: 'meta', metric: 'ad_platform_clicks', value: 0, date: '2026-11-20', dim_value: 'Zero' },
+    { source: 'meta', metric: 'ad_outbound_clicks', value: 0, date: '2026-11-20', dim_value: 'Zero' },
+    { source: 'meta', metric: 'ad_landing_page_views', value: 0, date: '2026-11-20', dim_value: 'Zero' },
+    { source: 'linkedin', metric: 'post_clicks', value: 12, date: '2026-11-01' },
+  );
+  A.S.data.snapshots.push(
+    { source: 'meta', key: 'outbound_coverage', ...win, rows: [{ available: true }] },
+    { source: 'meta', key: 'landing_view_coverage', ...win, rows: [{ available: true }] },
+  );
+  const html = A.views.social.render();
+  assert.ok(html.includes(`Meta Ads</td>${cell('0')}${cell('0')}${cell('0')}${cell(none)}${cell(none)}${cell(none)}`), 'zero clicks: loaded % and session per click are –');
+  assert.match(html, /Google Ads <small class="text-muted">No data in these dates<\/small>/);
+  assert.match(html, /LinkedIn page <small class="text-muted">No data in these dates<\/small><\/td>(<td class="td-num"><span class="text-muted">–<\/span><\/td>){6}/, 'no LinkedIn rows in these dates: –, never 0');
+  assert.doesNotMatch(html, /NaN|Infinity/);
+  const empty = dashboard();
+  assert.doesNotMatch(empty.views.social.render(), /NaN|Infinity/);
+  assert.match(empty.views.social.render(), /Meta Ads <small class="text-muted">No data in these dates<\/small>/);
 });
 
 test('channels follow the Early Builders rule: exact source, medium and campaign, HubSpot emails with Referrals', () => {
@@ -1778,6 +2057,11 @@ test('channels follow the Early Builders rule: exact source, medium and campaign
   // utm_content never decides a test (2026-11-18 rule): the piece name is free text.
   assert.equal(classify({ source: 'google', medium: 'cpc', campaign: 'early_builders_co_202611', content: 'prueba-01' }), 'gmail');
   assert.equal(classify({ source: '(not set)', medium: '', campaign: null }), 'none');
+  // Meta Ads (boosted Instagram posts) land with their own source and paid medium: their own channel.
+  assert.equal(classify({ source: 'instagram', medium: 'paid_social', campaign: 'launch_latam_202611' }), 'meta');
+  assert.equal(classify({ source: 'Facebook', medium: 'paid-social', campaign: 'any' }), 'meta');
+  assert.equal(classify({ source: 'instagram', medium: 'influencer', campaign: 'early_builders_co_202611' }), 'influencer', 'a builder link on Instagram stays Influencers');
+  assert.equal(classify({ source: 'instagram', medium: 'social', campaign: 'organic_ig' }), 'other', 'an organic Instagram post is not Meta Ads');
   assert.deepEqual(formUtm({ first_utm_source: 'equipo', first_utm_medium: 'referral', first_utm_campaign: 'developer-network', utm_source: 'google' }).source, 'equipo', 'first touch wins');
   assert.equal(formUtm({ utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'x' }).source, 'google', 'falls back to the submission UTMs');
 });
@@ -1809,7 +2093,7 @@ test('PostHog accounts by channel come from the same rows as Accounts created an
   const sum = (metric, f = () => true) => load.metrics.filter((r) => r.metric === metric && f(r)).reduce((n, r) => n + r.value, 0);
   const ch = (key) => sum('ph_accounts_origin', (r) => r.dim_value === key);
   // The qa / test account is left out once in the connector, so no tab counts it.
-  assert.deepEqual(['referral', 'gmail', 'linkedin', 'other', 'none', 'test'].map(ch), [3, 5, 1, 1, 3, 0]);
+  assert.deepEqual(['referral', 'gmail', 'linkedin', 'meta', 'other', 'none', 'test'].map(ch), [3, 5, 1, 1, 0, 3, 0], 'facebook / paid_social is Meta Ads');
   assert.equal(sum('ph_accounts', (r) => r.dim_value !== 'Internal'), 13, 'test accounts are not accounts created');
   assert.equal(sum('ph_accounts_geo', (r) => r.dim_value === 'Peru'), 0);
   assert.ok(!load.metrics.some((r) => r.metric === 'ph_accounts_utm' && /^qa\|/.test(r.dim_value)));
@@ -1817,7 +2101,7 @@ test('PostHog accounts by channel come from the same rows as Accounts created an
   assert.equal(load.snapshots.find((s) => s.key === 'account_origin_coverage').rows[0].available, true);
 });
 
-test('Overview funnel splits forms and accounts by channel into campaigns and general traffic, Pending before the sync', () => {
+test('Overview funnel card has no campaigns vs general traffic block; the assistant still gets forms and accounts by channel', () => {
   const A = dashboard();
   A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
   const d = '2026-11-10';
@@ -1826,7 +2110,6 @@ test('Overview funnel splits forms and accounts by channel into campaigns and ge
     { kind: 'form_signup', date: d, form: 'T4E – Early Builders Colombia', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'early_builders_co_202611' },
     { kind: 'form_signup', date: d, form: 'T4E – Registro LATAM' },
   );
-  assert.match(A.views.overview.render(), /Pending is not zero/);
   A.S.data.snapshots.push(
     { source: 'posthog', key: 'account_coverage', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true }] },
     { source: 'posthog', key: 'account_origin_coverage', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true }] },
@@ -1836,12 +2119,10 @@ test('Overview funnel splits forms and accounts by channel into campaigns and ge
     ...[['gmail', 5], ['referral', 3], ['none', 2]].map(([v, n]) => ({ source: 'posthog', metric: 'ph_accounts_origin', date: d, dim: 'origin', dim_value: v, value: n })),
   );
   const html = A.views.overview.render();
-  assert.match(html, /<b>Campaigns<\/b> <small class="text-muted">2 forms<\/small><\/td><td class="td-num"><b><span class="kpi-awaiting">Pending<\/span><\/b><\/td><td class="td-num">8<\/td>/);
-  assert.match(html, /<b>General traffic<\/b> <small class="text-muted">1 form<\/small><\/td><td class="td-num"><b><span class="kpi-awaiting">Pending<\/span><\/b><\/td><td class="td-num">2<\/td>/);
-  assert.doesNotMatch(html, /Gmail ads · Google Ads <small/, 'no per-channel rows');
-  assert.match(html, /How each step is measured/);
+  assert.doesNotMatch(html, /campaigns vs general traffic|<b>Campaigns<\/b>|<b>General traffic<\/b>/, 'no Builders block');
+  assert.doesNotMatch(html, /How each step is measured|Open the Executive funnel/, 'no step definitions or Executive button on the card');
   assert.doesNotMatch(html, /<span class="funnel-name">Form submissions/, 'HubSpot forms are not a funnel step');
-  assert.match(html, /HubSpot form submissions: <b>3<\/b>/);
+  assert.doesNotMatch(html, /HubSpot form submissions/);
   const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
   assert.deepEqual(f.by_channel.map((r) => [r.channel, r.group, r.forms, r.accounts]).slice(0, 3), [['Referrals · Developer Network', 'program', 1, 3], ['Gmail ads · Google Ads', 'program', 1, 5], ['LinkedIn paid', 'program', 0, 0]]);
 });
@@ -1853,6 +2134,8 @@ test('the assistant reads the funnel card as drawn: window, country, step %, wea
   A.S.data.snapshots.push(
     { source: 'posthog', key: 'account_coverage', from: '2026-10-01', to: '2026-11-17', rows: [{ available: true }] },
     { source: 'posthog', key: 'account_origin_coverage', from: '2026-10-01', to: '2026-11-17', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-17', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-17', rows: [{ date: d, source: 'instagram', medium: 'paid_social', campaign: 'x', sessions: 120 }, { date: d, source: 'google', medium: 'cpc', campaign: 'y', sessions: 30 }] },
   );
   A.S.data.metrics.push(
     { source: 'meta', metric: 'ad_impressions', value: 10000, date: d }, { source: 'meta', metric: 'ad_outbound_clicks', value: 100, date: d },
@@ -1869,9 +2152,9 @@ test('the assistant reads the funnel card as drawn: window, country, step %, wea
   assert.ok(html.includes(`<div class="card-sub">${f.window} · All countries`), 'same window as the card');
   assert.equal(f.country, 'All countries');
   assert.equal(f.steps[0].value, 15000, 'Nov 5 is outside the weekly window');
-  assert.equal(f.steps[1].pct_of_previous, 250 / 15000);
+  assert.equal(f.steps[1].pct_of_previous, 150 / 15000, 'step 2 is the GA4 sessions with each network UTM');
   assert.equal(f.steps[1].previous_step, 'Impressions');
-  assert.ok(f.weakest_step && html.includes(`Biggest leak: ${f.weakest_step.from} → ${f.weakest_step.to}`), 'same weakest step as the card');
+  assert.ok(f.weakest_step && f.weakest_step.to === 'Clicks to the landing', 'the weakest step reaches the assistant');
   assert.deepEqual(f.channels.map((c) => [c.channel, c.impressions, c.clicks]), [['Meta Ads', 10000, 100], ['Google Ads', 5000, 150]]);
   assert.deepEqual(f.forms, [{ form: 'Early Builders Colombia', submissions: 1 }]);
   assert.deepEqual(f.by_channel.filter((r) => r.accounts).map((r) => [r.channel, r.accounts]), [['Gmail ads · Google Ads', 4], ['No UTM', 2]]);
@@ -1883,7 +2166,7 @@ test('the assistant reads the funnel card as drawn: window, country, step %, wea
   assert.deepEqual(c.channels, []);
 });
 
-test('steps 1 and 2 add the organic LinkedIn page impressions and post clicks', () => {
+test('step 1 adds the organic LinkedIn page impressions and step 2 counts GA4 visits with each campaign UTM', () => {
   const A = dashboard();
   A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
   const d = '2026-11-10';
@@ -1892,12 +2175,29 @@ test('steps 1 and 2 add the organic LinkedIn page impressions and post clicks', 
     { source: 'google_ads', metric: 'ad_impressions', value: 2000, date: d }, { source: 'google_ads', metric: 'ad_clicks', value: 60, date: d },
     { source: 'linkedin', metric: 'post_impressions', value: 3000, date: d }, { source: 'linkedin', metric: 'post_clicks', value: 90, date: d },
   );
+  A.S.data.snapshots.push(
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-20', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-20', rows: [{ date: d, source: 'instagram', medium: 'paid_social', campaign: 'x', sessions: 20 }, { date: d, source: 'google', medium: 'cpc', campaign: 'y', sessions: 15 }, { date: d, source: 'linkedin', medium: 'social', campaign: '(not set)', sessions: 5 }, { date: d, source: '(direct)', medium: '(none)', campaign: '(not set)', sessions: 70 }, { date: d, source: 'instagram', medium: 'qa', campaign: 'qa_inapp', sessions: 9 }] },
+  );
+  A.S.data.metrics.push({ source: 'ga4', metric: 'ga_exec_geo_sessions', value: 119, date: d, dim: 'country', dim_value: 'Colombia' });
   const html = A.views.overview.render();
   const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
   assert.equal(f.steps[0].value, 15000, 'Meta + Google + LinkedIn page');
   assert.equal(f.steps[0].source, 'Meta Ads · Google Ads · LinkedIn page');
-  assert.equal(f.steps[1].value, 250, 'Meta outbound + Google Ads clicks + LinkedIn post clicks');
-  assert.equal(f.steps[1].source, 'Meta outbound · Google Ads clicks · LinkedIn page clicks');
+  assert.equal(f.steps[1].value, 40, 'GA4 sessions with the Meta, Google Ads and LinkedIn UTM, never the 250 platform clicks or direct visits');
+  assert.equal(f.steps[1].step, 'Clicks to the landing');
+  assert.equal(f.steps[2].value, 110, 'landing sessions leave out the 9 test visits');
+  assert.match(html, /36% from campaigns · 64% organic and other sources/, 'step 3 splits the 110 non-test sessions: 40 from campaigns, 70 direct');
+  assert.equal(f.steps[1].source, 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · without the Rocket landing');
+  assert.deepEqual(f.steps[1].value, 40);
+  assert.match(html, /<div class="funnel-detail" role="listitem"><details class="funnel-origin" id="ov-origin" open><summary><span class="fo-title">Where they came from<\/span><span class="fo-sum">40 campaign links · 70 other sources<\/span>/, 'step 3 opens where its sessions came from, in place');
+  assert.match(html, /<li class="fo-row"><span class="fo-label">Campaign links \(step 2\)<\/span><span class="fo-n">40<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Meta<\/span><span class="fo-n">20<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Google Ads<\/span><span class="fo-n">15<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">LinkedIn<\/span><span class="fo-n">5<\/span><\/li>/, 'campaign links split by network when no visit comes from earlier ads');
+  assert.match(html, /<li class="fo-row"><span class="fo-label">No UTM or direct <small>\(direct\) 70<\/small><\/span><span class="fo-n">70<\/span><\/li>/);
+  assert.doesNotMatch(html, /Organic and other sources/, 'the separate table under the funnel is gone');
+  A.S.ovOriginOpen = false;
+  assert.match(A.views.overview.render(), /<details class="funnel-origin" id="ov-origin"><summary>/, 'a closed breakdown stays closed');
+  A.S.ovOriginOpen = undefined;
+  assert.match(html, /LinkedIn sponsored impressions are not loaded for these dates/, 'the card says step 1 misses LinkedIn sponsored impressions');
   assert.match(html, /LinkedIn · organic page<br><small class="text-muted">Organic posts · every click on a post/);
   assert.match(html, /Google Ads<\/td><td class="td-num">2,000<\/td><td class="td-num">60 <small class="text-muted">clicks<\/small><\/td><td class="td-num"><b>3\.00%<\/b>/, 'the best rate is ranked among paid channels only');
   assert.deepEqual(f.channels.map((c) => [c.channel, c.organic]), [['Meta Ads', false], ['Google Ads', false], ['LinkedIn · organic page', true]]);
@@ -1906,6 +2206,155 @@ test('steps 1 and 2 add the organic LinkedIn page impressions and post clicks', 
   assert.equal(A.overviewFunnel().steps[0].value, 4000, 'a country view counts ads only: LinkedIn page has no country');
 });
 
+test('LinkedIn Ads loaded from the Campaign Manager export join step 1 and get their own channel row', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
+  const d = '2026-11-10';
+  A.S.data.metrics.push(
+    { source: 'meta', metric: 'ad_impressions', value: 10000, date: d }, { source: 'meta', metric: 'ad_outbound_clicks', value: 100, date: d },
+    { source: 'linkedin', metric: 'post_impressions', value: 3000, date: d }, { source: 'linkedin', metric: 'post_clicks', value: 90, date: d },
+  );
+  A.S.data.snapshots.push(
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-20', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-20', rows: [{ date: d, source: 'linkedin', medium: 'paid-social', campaign: 'x', sessions: 25 }, { date: d, source: 'linkedin', medium: 'social', campaign: 'y', sessions: 5 }] },
+  );
+  const without = A.views.overview.render();
+  assert.match(without, /LinkedIn sponsored impressions are not loaded for these dates/);
+  A.S.data.metrics.push(
+    { source: 'linkedin_ads', metric: 'ad_impressions', value: 50000, date: d, dim: 'campaign', dim_value: 'Boost' },
+    { source: 'linkedin_ads', metric: 'ad_clicks', value: 40, date: d, dim: 'campaign', dim_value: 'Boost' },
+  );
+  const html = A.views.overview.render();
+  const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.equal(f.steps[0].value, 63000, 'Meta 10,000 + LinkedIn Ads 50,000 + LinkedIn page 3,000');
+  assert.equal(f.steps[0].source, 'Meta Ads · Google Ads · LinkedIn Ads · LinkedIn page');
+  assert.doesNotMatch(html, /LinkedIn sponsored impressions are not loaded/, 'the note goes away once the dates are loaded');
+  assert.deepEqual(f.channels.map((c) => [c.channel, c.impressions, c.clicks, c.sessions_from_its_utm]), [['Meta Ads', 10000, 100, 0], ['LinkedIn Ads', 50000, 40, 25], ['LinkedIn · organic page', 3000, 90, 5]], 'LinkedIn paid sessions move to the LinkedIn Ads row');
+});
+
+// 26-nov-2026: LinkedIn Ads (Advertising API) delivered nothing after the 24th, yet 32 GA4 sessions arrived with the
+// paid LinkedIn UTM of two earlier pieces, while the company page showed 88 impressions.
+test('step 2 % uses only the visits of these dates, shows the share from past ads, and the channel table names the past pieces', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-26'; A.S.to = '2026-11-26'; A.S.ovWin = 'range';
+  const live = '2026-11-24', day = '2026-11-26';
+  A.S.data.metrics.push(
+    { source: 'linkedin_ads', metric: 'ad_impressions', value: 57856, date: live, dim: 'campaign', dim_value: 'Boost' },
+    { source: 'linkedin_ads', metric: 'ad_clicks', value: 470, date: live, dim: 'campaign', dim_value: 'Boost' },
+    { source: 'linkedin_ads', metric: 'ad_landing_clicks', value: 436, date: live, dim: 'campaign', dim_value: 'Boost' },
+    { source: 'linkedin', metric: 'post_impressions', value: 88, date: day }, { source: 'linkedin', metric: 'post_clicks', value: 2, date: day },
+    { source: 'ga4', metric: 'ga_exec_geo_sessions', value: 56, date: day, dim: 'country', dim_value: 'Colombia' },
+  );
+  const u = (source, medium, content, sessions, date = day) => ({ date, source, medium, campaign: 'launch_latam_202611', content, sessions });
+  A.S.data.snapshots.push(
+    { source: 'linkedin_ads', key: 'ads_coverage', from: '2026-10-01', to: '2026-11-27', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-27', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-27', rows: [
+      u('linkedin', 'paid-social', 'carousel_cruzardedos_es', 19), u('linkedin', 'paid-social', 'static_infografia_es', 13),
+      u('linkedin', 'social', 'carousel_frankenstein_es', 2), u('(direct)', '(none)', '(not set)', 22),
+      u('linkedin', 'paid-social', 'carousel_cruzardedos_es', 300, live),
+    ] },
+  );
+  const html = A.views.overview.render();
+  const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.equal(f.steps[0].value, 88, 'only the page impressions: LinkedIn Ads delivered nothing that day');
+  assert.equal(f.steps[1].value, 34, '32 paid LinkedIn visits and 2 organic ones');
+  assert.equal(f.steps[1].pct_of_previous, 2 / 88, 'the % counts only the 2 visits of the impressions of these dates');
+  assert.deepEqual([f.steps[1].visits_of_these_dates, f.steps[1].visits_from_past_ads, f.steps[1].share_from_past_ads], [2, 32, 32 / 34]);
+  assert.match(html, /<span class="fv-pct"><span class="sr-only">actual <\/span>2\.3%<\/span>/, 'step 2 verdict shows 2 ÷ 88, not 34 ÷ 88');
+  assert.match(html, /<span class="fv-foot">2 visits ÷ 88 impressions<\/span>/, 'the verdict says what the % divides');
+  assert.match(html, /<div class="funnel-track is-split"><div class="funnel-fill" style="width:2\.27%"><\/div><div class="funnel-fill is-past" style="width:36\.36%"><\/div><\/div>/, 'the bar splits 2 of these dates from 32 of earlier ads, both out of 88');
+  assert.match(html, /<span class="fl-now">2 from these dates<\/span><span class="fl-past">32 from earlier ads<\/span>/);
+  assert.equal((html.match(/funnel-track is-split/g) || []).length, 1, 'only step 2 splits its bar');
+  assert.match(html, /<span class="fo-sum">34 campaign links · 22 other sources<\/span>/);
+  assert.match(html, /<li class="fo-row is-sub"><span class="fo-label">Ads of these dates<\/span><span class="fo-n">2<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Earlier ads<\/span><span class="fo-n">32<\/span><\/li>/, 'campaign links split the same way as the step 2 bar');
+  assert.doesNotMatch(html, /Not comparable|from past ads/);
+  assert.doesNotMatch(html, /LinkedIn sponsored impressions are not loaded/, 'with the API synced, a day without rows is a day without delivery');
+  assert.match(html, /LinkedIn Ads<br><small class="ov-no-imp">No impressions in these dates · visits from links of earlier ads: carousel_cruzardedos_es 19 · static_infografia_es 13<\/small>/);
+  assert.match(html, /<th[^>]*>Landing visits with its UTM<\/th>/);
+  assert.match(html, /A channel with visits and no impressions in these dates sends people through links of ads or posts that ran before/);
+  assert.deepEqual(f.channels.map((c) => [c.channel, c.impressions, c.clicks, c.sessions_from_its_utm, !!c.visits_without_impressions]),
+    [['LinkedIn Ads', 0, 0, 32, true], ['LinkedIn · organic page', 88, 2, 2, false]], 'LinkedIn Ads clicks are the landing page clicks of the API');
+  assert.deepEqual(f.channels[0].utm_content, [{ content: 'carousel_cruzardedos_es', sessions: 19 }, { content: 'static_infografia_es', sessions: 13 }]);
+  A.S.from = '2026-11-24';
+  const week = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.equal(week.steps[1].visits_from_past_ads, undefined, 'with LinkedIn Ads delivery in the window, every visit belongs to its impressions');
+  assert.equal(week.steps[1].pct_of_previous, week.steps[1].value / week.steps[0].value);
+});
+
+
+test('the assistant gets each network go-host GA4 sessions with its own UTM, and null without that report', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
+  const d = '2026-11-10';
+  A.S.data.metrics.push(
+    { source: 'meta', metric: 'ad_impressions', value: 10000, date: d }, { source: 'meta', metric: 'ad_outbound_clicks', value: 100, date: d },
+    { source: 'google_ads', metric: 'ad_impressions', value: 2000, date: d }, { source: 'google_ads', metric: 'ad_clicks', value: 60, date: d },
+    { source: 'linkedin', metric: 'post_impressions', value: 3000, date: d }, { source: 'linkedin', metric: 'post_clicks', value: 90, date: d },
+  );
+  const before = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.deepEqual(before.channels.map((c) => c.sessions_from_its_utm), [null, null, null], 'no go-host UTM report: unknown, not zero');
+  const html = A.views.overview.render();
+  const u = (source, medium, campaign, sessions, date = d) => ({ date, source, medium, campaign, content: '(not set)', sessions });
+  A.S.data.snapshots.push(
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-20', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-20', rows: [
+      u('instagram', 'paid_social', 'launch_latam_202611', 40), u('facebook', 'paid-social', 'x', 2), u('instagram', 'influencer', 'early_builders_co_202611', 9),
+      u('google', 'cpc', 'early_builders_co_202611', 30), u('google', 'organic', '(not set)', 50),
+      u('linkedin', 'paid-social', 'launch_latam_202611', 25), u('linkedin', 'social', '(not set)', 5),
+      u('(direct)', '(none)', '(not set)', 70), u('instagram', 'paid_social', 'launch_latam_202611', 99, '2026-11-18'),
+    ] },
+  );
+  const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.deepEqual(f.channels.map((c) => [c.channel, c.sessions_from_its_utm]), [['Meta Ads', 42], ['Google Ads', 30], ['LinkedIn · organic page', 30]], 'only days in the window, each network by its own UTM');
+  assert.equal(before.steps[1].value, null, 'no go-host UTM report: step 2 unavailable, not zero');
+  assert.equal(f.steps[1].value, 102, 'step 2 adds Meta 42, Google 30 and every LinkedIn session 30');
+  const after = A.views.overview.render();
+  assert.doesNotMatch(after, /class="ov-click-split"|ov-click-split-line/, 'no click split on the Overview');
+  assert.notEqual(after, html);
+});
+
+test('started sign-up stays on PostHog like accounts created, and the note under the funnel explains it with the GA4 landing starts', () => {
+  const A = dashboard();
+  A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
+  A.S.data.snapshots.push(
+    { source: 'posthog', key: 'account_coverage', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true }] },
+    { source: 'posthog', key: 'signup_start_coverage', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true }] },
+    { source: 'ga4', key: 'landing_signup_start', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true, events: ['sign_up_start', 'google_clicked', 'signup_submitted'], since: '2026-11-06' }] },
+  );
+  const ext = (metric, date, value) => ({ source: 'posthog', metric, date, dim: 'account_type', dim_value: 'External', value });
+  const ga = (date, utm, value) => ({ source: 'ga4', metric: 'ga_signup_start_users', date, dim: 'utm', dim_value: utm, value });
+  A.S.data.metrics.push(
+    ext('ph_signup_starts', '2026-11-03', 5), ext('ph_signup_starts', '2026-11-10', 40), ext('ph_signup_starts_reg', '2026-11-10', 1), ext('ph_accounts', '2026-11-10', 20),
+    ga('2026-11-10', 'linkedin|paid-social|launch_latam_202611', 9), ga('2026-11-11', 'instagram|qa|qa_inapp_20261124', 4), ga('2026-11-12', 'google|cpc|early_builders_co_202611', 3),
+  );
+  const html = A.views.overview.render();
+  const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.equal(f.steps[3].value, 45, 'PostHog started sign-up, the same tool and days as accounts created');
+  // No PostHog split by UTM in this fixture: the step keeps Rocket.new people and says so (rocket.test.js covers the split).
+  assert.equal(f.steps[3].source, 'PostHog · registration started or account created · External · Rocket.new not split yet');
+  assert.equal(f.steps[3].with_registration_started, 1);
+  assert.equal(f.steps[3].landing_sign_up_starts_ga4, 12, 'GA4 landing starts from Nov 6, the QA visit left out, as a reference only');
+  assert.equal(f.steps[4].pct_of_previous, 20 / 45, 'accounts stay part of started sign-up');
+  assert.match(html, /<details class="ov-note" id="ov-signup-note"><summary><span class="fo-title">How sign-up is counted<\/span>/, 'a closed note under the funnel');
+  assert.match(html, /The landing signs people up on its own page, with the Google button or an email code, and that sends no start event to PostHog\./);
+  assert.match(html, /GA4 counted <b>12<\/b> people who chose Google or sent the email form since Nov 6\./);
+  assert.match(html, /PostHog counts days in UTC, so an account created after 7 pm in Bogotá shows on the next day\./);
+  A.S.from = '2026-11-07';
+  assert.match(A.views.overview.render(), /GA4 counted <b>12<\/b> people who chose Google or sent the email form in these dates\./);
+  A.S.from = '2026-10-01'; A.S.to = '2026-10-31';
+  const october = A.views.overview.render();
+  assert.equal(JSON.parse(JSON.stringify(A.overviewFunnel())).steps[3].landing_sign_up_starts_ga4, undefined, 'no GA4 landing starts before they existed');
+  assert.doesNotMatch(october, /GA4 counted/);
+});
+
+test('a step with more people than a step of 0 says so instead of "No one continued"', () => {
+  const A = dashboard();
+  const html = A.charts.funnel([{ name: 'Started sign-up', src: 'PostHog', n: 0 }, { name: 'Accounts created', src: 'PostHog', n: 1, why: 'some started before these dates' }], 'test', { verdicts: true });
+  assert.match(html, /<b>More than the step above<\/b><small>some started before these dates<\/small>/);
+  assert.match(html, /<span class="fv-pct"><span class="sr-only">actual <\/span>\+1<\/span>/);
+  assert.doesNotMatch(html, /No one continued/);
+});
 
 test('started sign-up always holds the accounts created, and logins are unique people without internal accounts', () => {
   const A = dashboard();
@@ -1936,7 +2385,6 @@ test('started sign-up always holds the accounts created, and logins are unique p
   assert.equal(f.steps[3].value, 40, 'internal people excluded');
   assert.equal(f.steps[3].with_registration_started, 12);
   assert.equal(f.steps[4].pct_of_previous, 35 / 40, 'accounts are part of started sign-up');
-  assert.match(html, /Started sign-up: 40 people, 12 of them through the landing code \(registration_started\) and 28 who created the account directly/);
   assert.equal(f.steps[5].value, 2, 'two external people signed in between Nov 1 and Nov 14, not 208 events');
   assert.equal(f.steps[5].counts, 'people');
   assert.match(html, /2<em>people<\/em>/);
@@ -1961,7 +2409,7 @@ test('PostHog started sign-up counts the first registration_started, account_cre
 });
 
 
-test('builders by channel are verified accounts, like Early Builders; forms sit small next to each channel', () => {
+test('Overview funnel card shows no Builders block and no notes under the channel table or the card; the assistant keeps builders by channel', () => {
   const A = dashboard();
   A.S.from = '2026-10-01'; A.S.to = '2026-11-17'; A.S.ovWin = 'range';
   const d = '2026-11-10';
@@ -1974,13 +2422,17 @@ test('builders by channel are verified accounts, like Early Builders; forms sit 
     { source: 'posthog', metric: 'ph_builders_internal', date: d, dim: 'account_type', dim_value: 'Internal', value: 9 },
     { source: 'google_ads', metric: 'ad_spend', date: d, dim: 'campaign', dim_value: 'Early Builders CO - Gmail - 2026-11', value: 490 },
     { source: 'google_ads', metric: 'ad_clicks', date: d, dim: 'campaign', dim_value: 'Early Builders CO - Gmail - 2026-11', value: 1044 },
+    { source: 'linkedin', metric: 'post_impressions', date: d, value: 2000 }, { source: 'linkedin', metric: 'post_clicks', date: d, value: 40 },
   );
   A.S.data.events.push({ kind: 'form_signup', date: d, form: 'T4E – Early Builders Colombia', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'early_builders_co_202611' });
   const html = A.views.overview.render();
-  assert.match(html, /<h4 class="cf-sub">Builders · campaigns vs general traffic<\/h4>/);
-  assert.match(html, /<b>Campaigns<\/b> <small class="text-muted">1 form<\/small><\/td><td class="td-num"><b>17<\/b><\/td><td class="td-num">19<\/td>/);
-  assert.match(html, /<b>General traffic<\/b> <small class="text-muted">0 forms<\/small><\/td><td class="td-num"><b>10<\/b><\/td><td class="td-num">16<\/td>/);
-  assert.match(html, /9 internal builders left out\./);
+  assert.match(html, /<h4 class="cf-sub">Impressions → clicks by channel<\/h4>/, 'channel table still drawn');
+  assert.match(html, /LinkedIn · organic page/);
+  assert.doesNotMatch(html, /Builders · campaigns vs general traffic|<b>General traffic<\/b>|internal builders? left out/, 'no Builders block');
+  assert.doesNotMatch(html, /Steps 1 and 2 add up the three rows/, 'no note under the channel table');
+  assert.doesNotMatch(html, /Accounts created is the same number as the 500K goal/, 'no closing note on the card');
+  const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
+  assert.deepEqual(f.by_channel.filter((r) => r.builders).map((r) => [r.channel, r.builders]), [['Referrals · Developer Network', 3], ['Gmail ads · Google Ads', 14], ['No UTM', 10]]);
 });
 
 test('PostHog builders are the first account_verified per person, by channel, internal excluded', async (t) => {
@@ -2008,16 +2460,21 @@ test('each funnel step shows its % large on the right with a verdict against its
   const d = '2026-11-10';
   A.S.data.metrics.push(
     { source: 'meta', metric: 'ad_impressions', value: 10000, date: d }, { source: 'meta', metric: 'ad_outbound_clicks', value: 400, date: d },
-    { source: 'ga4', metric: 'ga_exec_geo_sessions', value: 300, date: d, dim: 'country', dim_value: 'Colombia' },
+    { source: 'ga4', metric: 'ga_exec_geo_sessions', value: 400, date: d, dim: 'country', dim_value: 'Colombia' },
+  );
+  A.S.data.snapshots.push(
+    { source: 'ga4', key: 'executive_landing_utm', from: '2026-10-01', to: '2026-11-14', rows: [{ available: true }] },
+    { source: 'ga4', key: 'executive_landing_utm_1', from: '2026-10-01', to: '2026-11-14', rows: [{ date: d, source: 'instagram', medium: 'paid_social', campaign: 'x', sessions: 400 }] },
   );
   const html = A.views.overview.render();
   assert.match(html, /<div class="funnel-verdict is-below is-weak"><span class="fv-head"><b>Biggest leak<\/b><small>3× below target<\/small><\/span><span class="fv-nums"><span class="fv-pct"><span class="sr-only">actual <\/span>4\.0%<\/span><span class="fv-meter" aria-hidden="true"><i style="width:40%"><\/i><\/span><span class="fv-target"><span class="sr-only">target <\/span>10%<\/span>/, 'clicks 4% are under the 10% target, actual and target side by side with the meter at 40%');
-  assert.match(html, /<div class="funnel-verdict is-close"><span class="fv-head"><b>Close to target<\/b><\/span><span class="fv-nums"><span class="fv-pct"><span class="sr-only">actual <\/span>75\.0%<\/span><span class="fv-meter" aria-hidden="true"><i style="width:88%"><\/i><\/span><span class="fv-target"><span class="sr-only">target <\/span>85%<\/span>/, 'sessions 75% are within 20% of 85%');
-  assert.match(html, /Started sign-up · target at least 50%/);
-  assert.match(html, /Targets per step/);
+  // Step 3 counts the go-host UTM rows when they cover the dates, the same rows its origin list adds up (2026-12-07).
+  assert.match(html, /<span class="funnel-count">400<\/span><span class="fv-note">100% from campaigns · 0% organic and other sources<\/span>/, 'step 3 shows its split by origin instead of a % or a target');
+  assert.doesNotMatch(html, /Landing sessions · target/, 'no landing sessions target in the list');
   const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
   assert.equal(f.steps[1].target_pct_of_previous, 0.1);
   assert.equal(f.steps[1].target_max_pct_of_previous, undefined);
+  assert.equal(f.steps[2].target_pct_of_previous, undefined, 'landing sessions have no target');
   assert.equal(f.steps[5].target_pct_of_previous, undefined, 'logins have no target');
 });
 
@@ -2159,8 +2616,8 @@ test('Acquisition splits accounts by channel, persona, campaign and platform fro
   assert.match(html, /p03<\/span><\/td><td class="td-num">1</);
   assert.match(html, /No persona code<\/td><td class="td-num">1</);
   assert.match(html, /No UTM<\/td><td class="td-num">6</);
-  // Campaigns sum utm_content; Meta named even though its channel is Other UTM; Executive difference explained.
-  assert.match(html, /latam_co<\/code>[\s\S]*?meta \/ paid_social[\s\S]*?Other UTM[\s\S]*?Paid · Meta[\s\S]*?<td class="td-num">2<\/td>/);
+  // Campaigns sum utm_content; meta / paid_social is the Meta Ads channel; Executive difference explained.
+  assert.match(html, /latam_co<\/code>[\s\S]*?meta \/ paid_social[\s\S]*?Meta Ads · Instagram and Facebook[\s\S]*?Paid · Meta[\s\S]*?<td class="td-num">2<\/td>/);
   assert.match(html, /6 accounts have no first-touch UTM and are not listed/);
   assert.match(html, /Executive's campaign funnel splits a different population/);
   assert.match(html, /Not connected/, 'LinkedIn without spend data');
@@ -2224,6 +2681,68 @@ test('Acquisition attribution splits wait for Nov 6 and for the PostHog sync, ne
   acquiredData(A); A.S.to = '2026-11-05';
   html = acquiredSection(A.views.acquisition.render());
   assert.match(html, /First-touch UTMs are recorded from Nov 6; pick a range that reaches it/);
+  assert.doesNotMatch(html, /Nov 6 – Nov 5/);
+});
+
+test('Acquisition lists results by piece (utm_content): GA4 sessions, accounts and verified people per asset', () => {
+  const A = dashboard();
+  acquiredData(A);
+  const ga = (d, source, medium, campaign, content, sessions, engaged, landing = '/home') => ({ date: d, source, medium, campaign, content, landing_page: landing, sessions, engaged_sessions: engaged, users: sessions, key_events: 0 });
+  const utmSnap = (rows) => ({ source: 'ga4', key: 'utm_attribution', from: '2026-10-01', to: '2026-11-20', rows });
+  A.S.data.snapshots.push(utmSnap([
+    // The Meta piece in GA4's own casing, on two entry pages: 40 sessions, matched to PostHog's meta|paid_social|latam_co|p01_video.
+    ga('2026-11-10', 'Meta', 'paid_social', 'LATAM_CO', 'P01_Video', 30, 15, '/a'), ga('2026-11-10', 'Meta', 'paid_social', 'LATAM_CO', 'P01_Video', 10, 5, '/b'),
+    ga('2026-11-04', 'meta', 'paid_social', 'latam_co', 'p01_video', 999, 999), // before Nov 6: left out
+    ga('2026-11-12', 'linkedin', 'social', 'rocket_launch', 'li-cmcomment', 6, 3), // sessions and no account
+    ga('2026-11-12', 'qa-sync', 'social', 'qa-sync-1106', 'qa_piece', 50, 50), // a test
+    ga('2026-11-12', 'google', 'cpc', 'early_builders_co_202611', '(not set)', 7, 2), // a campaign with no piece
+    ga('2026-11-12', '(direct)', '(none)', '(direct)', '(not set)', 100, 40), // GA4's own labels, never a UTM
+  ]));
+  let html = acquiredSection(A.views.acquisition.render());
+  const card = (h) => h.slice(h.indexOf('card pieces'));
+  let pieces = card(html);
+  assert.match(html, /card-title">Results by piece \(utm_content\) · Nov 6 – Nov 20</);
+  assert.match(pieces, /4 pieces · GA4 sessions, then PostHog first-touch accounts and verified people · Nov 6 – Nov 20/);
+  const rowOf = (h, content) => h.slice(h.indexOf(`${content}</code>`), h.indexOf('</tr>', h.indexOf(`${content}</code>`)));
+  // Meta: 40 sessions at 50% engagement, 2 accounts are 5.00% of them, 2 verified; case ignored, Nov 4 left out.
+  assert.match(rowOf(pieces, 'P01_Video'), /p01<\/span><\/td>[\s\S]*?LATAM_CO[\s\S]*?Meta \/ paid_social<\/td><td class="td-num">40<\/td><td class="td-num">50\.0%<\/td><td class="td-num">2<\/td><td class="td-num">5\.00%<\/td><td class="td-num">2<\/td>/);
+  assert.equal((pieces.match(/p01_video<\/code>/gi) || []).length, 1, 'one row per piece, whatever the casing');
+  assert.doesNotMatch(pieces, /999|1,039/);
+  // Gmail's piece: an account and a verified person, no GA4 session.
+  assert.match(rowOf(pieces, 'gmail_promo_01'), /<td class="td-num">0<\/td><td class="td-num"><span class="text-muted">–<\/span><\/td><td class="td-num">1<\/td><td class="td-num"><span class="text-muted">–<\/span><\/td><td class="td-num">1<\/td>/);
+  // Laura's comment piece: 6 sessions, no account yet.
+  assert.match(rowOf(pieces, 'li-cmcomment'), /<td class="td-num">6<\/td><td class="td-num">50\.0%<\/td><td class="td-num">0<\/td><td class="td-num">0\.0%<\/td><td class="td-num">0<\/td>/);
+  // Ordered by accounts, then verified, then sessions.
+  const at = (c) => pieces.indexOf(`${c}</code>`);
+  assert.ok(at('P01_Video') < at('gmail_promo_01') && at('gmail_promo_01') < at('p03_reel') && at('p03_reel') < at('li-cmcomment'));
+  // Tests, GA4's own labels and rows with no utm_content stay out; the last are counted in the note.
+  assert.doesNotMatch(pieces, /qa_piece|\(direct\)/);
+  assert.match(pieces, /Tests are left out by the same rule/);
+  assert.match(pieces, /Rows with a campaign but no utm_content are not listed: 7 GA4 sessions and 0 accounts\./);
+  assert.match(pieces, /First-touch UTMs are recorded from Nov 6/);
+  assert.doesNotMatch(pieces, /NaN|undefined/);
+  // The campaign table keeps summing utm_content.
+  assert.match(html, /6 accounts have no first-touch UTM and are not listed/);
+
+  // With internal tests included, the test piece is listed.
+  A.S.exInt = false;
+  assert.match(card(acquiredSection(A.views.acquisition.render())), /qa_piece<\/code>/);
+  A.S.exInt = true;
+
+  // Without the GA4 UTM report, sessions show as unknown, never zero; accounts still show.
+  A.S.data.snapshots = A.S.data.snapshots.filter((s) => s.key !== 'utm_attribution');
+  pieces = card(acquiredSection(A.views.acquisition.render()));
+  assert.match(rowOf(pieces, 'p01_video'), /<td class="td-num"><span class="text-muted">–<\/span><\/td><td class="td-num"><span class="text-muted">–<\/span><\/td><td class="td-num">2<\/td>/);
+  assert.match(pieces, /GA4 sessions not loaded and 0 accounts/);
+
+  // Without GA4 and without the PostHog UTM sync: waiting, not an empty table.
+  acquiredData(A, { utm: false });
+  assert.match(card(acquiredSection(A.views.acquisition.render())), /Waiting for GA4 and PostHog/);
+
+  // A range before Nov 6 waits for attribution, like the other UTM splits.
+  acquiredData(A); A.S.to = '2026-11-05';
+  html = acquiredSection(A.views.acquisition.render());
+  assert.match(html, /card-title">Results by piece \(utm_content\)</);
   assert.doesNotMatch(html, /Nov 6 – Nov 5/);
 });
 

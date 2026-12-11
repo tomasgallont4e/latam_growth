@@ -65,6 +65,20 @@ test('default cutoff is yesterday; queries use Bogota days, the cutoff, internal
   assert.equal(out.events.credits_consumed.available, true);
 });
 
+test('test sign-ups leave with the internal accounts, projects are one per account and one-click accounts have a creation day', async () => {
+  const f = fakeFetch();
+  await reader(f.fn).metrics();
+  const [, accounts, projects, credits, firstCredit, subscriptions] = f.calls.map((c) => c.sql);
+  for (const sql of [accounts, projects, credits, firstCredit, subscriptions]) {
+    assert.match(sql, /utm_medium_first/);
+    assert.match(sql, /IN \('qa', 'test', 'prueba'\)/);
+  }
+  assert.match(projects, /portal_user_id/);
+  assert.match(projects, /GROUP BY project_key/);
+  assert.doesNotMatch(projects, /count\(DISTINCT/, 'project_id alone repeats across accounts');
+  assert.match(firstCredit, /event IN \('\$identify', 'account_created', 'credits_consumed'\)/);
+});
+
 test('a missing event is waiting (null), never zero, and its query is not run', async () => {
   const f = fakeFetch((sql) => answer(sql, { $identify: 5, signed_in: 9 }));
   const out = await reader(f.fn).metrics('2026-11-09');

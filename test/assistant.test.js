@@ -123,7 +123,7 @@ test('assistant forwards only bounded aggregate dashboard data to Anthropic', as
   };
   const safe = cleanRequest(body);
   assert.equal(JSON.stringify(safe).includes('private@example.com'), false);
-  assert.deepEqual(Object.keys(safe.context), ['internal_tests_excluded', 'overview_funnel', 'derived'], 'automatic findings read only the funnel card');
+  assert.deepEqual(Object.keys(safe.context), ['internal_tests_excluded', 'overview_funnel', 'derived', 'campaigns', 'campaign_signals'], 'the automatic review reads the funnel card and every campaign, not the other cards');
   const asked = cleanRequest({ ...body, mode: 'question' });
   assert.equal(asked.context.kpis.ga4_sessions, 1000);
   assert.equal(asked.context.ga4_channels[0].channel, 'Organic Search');
@@ -266,7 +266,7 @@ test('automatic findings get only the funnel card with its tables, and the promp
   };
   const body = { mode: 'insights', question: 'Write the findings', context: { overview_funnel, kpis: { ga4_sessions: 999 }, ga4_channels: [{ channel: 'Organic Search', sessions: 1 }] } };
   const safe = cleanRequest(body).context;
-  assert.deepEqual(Object.keys(safe), ['internal_tests_excluded', 'overview_funnel', 'derived']);
+  assert.deepEqual(Object.keys(safe), ['internal_tests_excluded', 'overview_funnel', 'derived', 'campaigns', 'campaign_signals']);
   assert.equal(safe.overview_funnel.window, 'Nov 11 – Nov 17');
   assert.equal(safe.overview_funnel.weakest_step.to, 'Clicks to the landing');
   assert.equal(safe.overview_funnel.channels[0].impressions_to_clicks, 0.01);
@@ -278,8 +278,9 @@ test('automatic findings get only the funnel card with its tables, and the promp
   await ask(body, { apiKey: 'test-secret', fetchImpl: async (url, options) => { sent = JSON.parse(options.body); return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; } });
   assert.equal(sent.model, 'claude-opus-5-5', 'findings run on the strongest model');
   assert.match(sent.system, /A finding that only restates a number from the card is wrong/);
-  assert.match(sent.system, /suggestion: the single most important decision for this week/);
-  assert.deepEqual(sent.output_config.format.schema.required, ['suggestion', 'findings']);
+  assert.match(sent.system, /decision: the single most important decision for Think4Ever this week/);
+  assert.deepEqual(sent.output_config.format.schema.required, ['decision', 'sections']);
+  assert.deepEqual(sent.output_config.format.schema.properties.sections.items.required, ['campaign', 'verdict', 'headline', 'working', 'not_working', 'next_steps']);
   assert.match(sent.system, /Never write internal names such as overview_funnel/);
   assert.ok(JSON.parse(sent.messages[0].content).dashboard_context.derived, 'the model gets the derived figures');
   assert.doesNotMatch(sent.messages[0].content, /ga4_sessions|Organic Search/);
@@ -350,6 +351,8 @@ test('a Started sign-up made of direct accounts is not sized, and spend reads pe
   assert.match(context.overview_funnel.steps[3].target_basis, /3\.8%/);
   assert.equal(d.measurement_gaps[0].step, 'Started sign-up');
   assert.equal(d.measurement_gaps[0].direct_accounts, 25);
+  assert.equal(d.measurement_gaps[0].known, true, 'the landing sign-up without a PostHog start event is accepted, not a finding');
+  assert.equal(d.measurement_gaps[0].fix, null, 'no new tracking is asked for');
   assert.deepEqual(d.not_sized_steps, ['Started sign-up', 'Accounts created']);
   assert.equal(d.steps_vs_target.some((x) => x.step === 'Started sign-up' || x.step === 'Accounts created'), false, 'no people missing from a step that is not measured');
   assert.equal(d.worst_step_vs_target.step, 'Clicks to the landing', 'the worst step is picked among measured steps');
@@ -361,6 +364,17 @@ test('a Started sign-up made of direct accounts is not sized, and spend reads pe
   assert.equal(meta.accounts_from_its_links, null, 'Meta has no campaign link: unknown, not zero');
   assert.match(meta.attribution, /no campaign link/);
   assert.equal(meta.clicks, 874);
+});
+
+test('the dashboard assistant knows the landing sign-up sends no start event to PostHog and never asks to track it', () => {
+  const { SYSTEM, INSIGHTS_SYSTEM, cleanOverviewFunnel } = require('../lib/assistant');
+  for (const prompt of [SYSTEM, INSIGHTS_SYSTEM]) {
+    assert.match(prompt, /registration_started\) or created an account/);
+    assert.match(prompt, /never report it as a finding, never ask data to add a start event/);
+  }
+  assert.match(INSIGHTS_SYSTEM, /A gap with known: true is an accepted design, not a finding/, 'the findings prompt keeps known gaps out of the findings');
+  const of = cleanOverviewFunnel({ steps: [{ step: 'Started sign-up', value: 17, with_registration_started: 1, landing_sign_up_starts_ga4: 25 }] });
+  assert.equal(of.steps[0].landing_sign_up_starts_ga4, 25, 'the GA4 landing starts reach the model');
 });
 
 test('a Started sign-up mostly through the landing code is sized as before', () => {
@@ -380,14 +394,18 @@ test('the findings prompt keeps unmeasured steps, stretch targets and unattribut
   assert.match(INSIGHTS_SYSTEM, /never that it brought zero/);
 });
 
-test('structured findings come back parsed, and the panel shows the decision first in its own box', async () => {
+test('the structured review comes back parsed by campaign, and the panel shows the decision first, then one tab per campaign', async () => {
   const { ask } = require('../lib/assistant');
-  const json = { suggestion: 'Nov 11 – Nov 17 · All countries: Fix the landing sign-up before adding budget, because 1,200 starts are missing.', findings: [
-    { headline: 'The landing loses almost every visitor', meaning: 'Only 2% start.', likely_cause: 'Likely the code step.', action: 'Test a one-field form; starts should double.' },
+  const json = { decision: 'Dec 3 – Dec 9: Move the Meta budget to Rocket Google Search, because it brings accounts at $5 against $40.', sections: [
+    { campaign: 'rocket', verdict: 'working', headline: 'Google Search brings accounts at a fifth of the cost', working: ['Google Search: 10 accounts at $5 each.'], not_working: [], next_steps: ['Ads: raise the Google Search budget; accounts per day should rise.'] },
+    { campaign: 'all', verdict: 'mixed', headline: 'Rocket carries the month while LATAM stalls', working: ['Rocket is ahead of its goal pace by 4 accounts.'], not_working: ['LATAM spent $300 for 8 accounts.'], next_steps: ['Ads: cut LATAM Meta by half; cost per account should fall under $20.'] },
+    { campaign: 'nope', verdict: 'working', headline: 'Unknown campaign', working: [], not_working: [], next_steps: [] },
   ] };
   const r = await ask({ mode: 'insights', question: 'q', context: {} }, { apiKey: 'k', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: JSON.stringify(json) }] }) }) });
-  assert.deepEqual(r.insights, json);
-  assert.match(r.answer, /^## Suggestion\n/);
+  assert.deepEqual(r.insights.sections.map((x) => x.campaign), ['all', 'rocket'], 'all first, unknown campaigns dropped');
+  assert.equal(r.insights.decision, json.decision);
+  assert.match(r.answer, /^## Decision for this week\n/);
+  assert.match(r.answer, /## Rocket · Working\nGoogle Search brings accounts/);
 
   let calls = 0;
   const fallback = await ask({ mode: 'insights', question: 'q', context: {} }, { apiKey: 'k', fetchImpl: async (u, o) => { calls += 1; const b = JSON.parse(o.body); return b.output_config.format ? { ok: false, status: 400, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '## Suggestion\nDo X' }] }) }; } });
@@ -398,11 +416,188 @@ test('structured findings come back parsed, and the panel shows the decision fir
   App.S.tab = 'overview';
   App.assistant.state.ready = true;
   App.overviewFunnel = () => ({ window: 'Nov 11 – Nov 17', set_by: 'Group by Weekly', country: 'All countries', steps: [] });
+  App.channels = { CAMPAIGNS: [{ key: 'latam', name: 'LATAM' }, { key: 'rocket', name: 'Rocket' }] };
   App.api = async () => r;
   await App.assistant.generateInsights(true);
-  const html = App.assistant.render();
-  assert.match(html, /<div class="insight-suggestion" role="note"><span class="insight-kicker">Decision for this week<\/span><p>Nov 11 – Nov 17 · All countries: Fix the landing/);
-  assert.ok(html.indexOf('insight-suggestion') < html.indexOf('insight-findings'), 'the decision is above the findings');
-  assert.match(html, /<span>Why<\/span>Likely the code step\./);
-  assert.match(html, /<span>Do<\/span>Test a one-field form/);
+  let html = App.assistant.render();
+  assert.match(html, /data-insight-tab="rocket"[^>]*>Rocket <span class="insight-verdict v-good">Working<\/span>/);
+  assert.match(html, /<div class="insight-suggestion" role="note"><span class="insight-kicker">Decision for this week<\/span><p>Dec 3 – Dec 9: Move the Meta budget/);
+  assert.ok(html.indexOf('insight-suggestion') < html.indexOf('insight-tabs'), 'the decision is above the campaign tabs');
+  assert.match(html, /data-insight-tab="all"[^>]*>All of Think4Ever <span class="insight-verdict v-warn">Mixed<\/span>/);
+  assert.match(html, /<b>Rocket carries the month while LATAM stalls<\/b>/, 'all of Think4Ever is open first');
+  assert.match(html, /What&#39;s not working<\/h4><ul><li>LATAM spent \$300 for 8 accounts\.<\/li>/);
+  App.assistant.state.tab = 'rocket';
+  html = App.assistant.render();
+  assert.match(html, /<b>Google Search brings accounts at a fifth of the cost<\/b>/);
+  assert.match(html, /What&#39;s not working<\/h4><p class="insight-none">Nothing clear yet\.<\/p>/);
+  assert.match(html, /<option value="rocket" selected>Rocket<\/option>/, 'follow-ups are about the open tab');
+});
+
+test('campaign briefs are cleaned: unknown keys, repeats and personal data are dropped, and a campaign not started keeps only its start', () => {
+  const { cleanRequest } = require('../lib/assistant');
+  const funnel = [{ step: 'Impressions', value: 1000 }, { step: 'Accounts created', value: 10, pct_of_previous: 0.5, previous_step: 'Started sign-up' }];
+  const campaigns = [
+    { key: 'all', name: 'All of Think4Ever', status: 'live', from: '2026-12-03', to: '2026-12-09', funnel, by_campaign: [{ campaign: 'Rocket', spend_usd: 50, accounts: 10 }, { campaign: 'Lovable', starts: '2026-12-10' }] },
+    { key: 'rocket', name: 'Rocket', status: 'live', from: '2026-12-03', to: '2026-12-09', funnel,
+      pieces: [{ piece: 'rkt_a', source: 'google', medium: 'cpc', utm_campaign: 'from-rocket-search-en', sessions: 40, accounts: 6 }, { piece: 'me@example.com', sessions: 1, accounts: 1 }, { piece: 'https://evil.example/x', sessions: 1 }],
+      google_ads_campaigns: [{ name: 'from-rocket-search-en', status: 'ENABLED', daily_budget: 30, currency: 'CAD', countries: ['United States', 'sk-ant-abcdefghijklmnopqrstu'], ads: 2 }],
+      goal: { month: '2026-12', accounts_goal: 15000, accounts_so_far: 10, required_by_today: 3387, projected_at_month_end: 44 }, email: 'x@example.com' },
+    { key: 'rocket', name: 'Rocket again', status: 'live', funnel },
+    { key: 'lovable', name: 'Lovable', status: 'not_started', starts: '2026-12-10', funnel, pieces: [{ piece: 'x', sessions: 1 }] },
+    { key: 'secret', name: 'Hidden', funnel },
+  ];
+  const { context } = cleanRequest({ mode: 'question', question: 'q', context: { campaigns } });
+  assert.deepEqual(context.campaigns.map((c) => c.key), ['all', 'rocket', 'lovable']);
+  const rocket = context.campaigns[1];
+  assert.equal(rocket.name, 'Rocket', 'the first entry of a key wins');
+  assert.deepEqual(rocket.pieces.map((x) => x.piece), ['rkt_a']);
+  assert.deepEqual(rocket.google_ads_campaigns[0].countries, ['United States']);
+  assert.equal(rocket.goal.accounts_goal, 15000);
+  assert.equal(JSON.stringify(context).includes('example.com'), false);
+  assert.deepEqual(Object.keys(context.campaigns[2]).sort(), ['from', 'goal', 'key', 'name', 'product', 'starts', 'status', 'to'].sort());
+  assert.equal(context.campaigns[2].starts, '2026-12-10');
+  assert.equal(context.campaigns[0].by_campaign[1].starts, '2026-12-10');
+  assert.equal(rocket.by_campaign, undefined, 'only all splits by campaign');
+});
+
+test('campaign signals give cost, change, target gap and goal pace, and never size the sign-up steps', () => {
+  const { cleanRequest } = require('../lib/assistant');
+  const rocket = { key: 'rocket', name: 'Rocket', status: 'live', from: '2026-12-03', to: '2026-12-09',
+    funnel: [
+      { step: 'Impressions', value: 10000 },
+      { step: 'Clicks to the landing', value: 100, pct_of_previous: 0.01, previous_step: 'Impressions', target_pct_of_previous: 0.02 },
+      { step: 'Landing sessions', value: 400, pct_of_previous: 4, previous_step: 'Clicks to the landing', target_pct_of_previous: 0.9 },
+      { step: 'Started sign-up', value: 22, pct_of_previous: 0.055, previous_step: 'Landing sessions', target_pct_of_previous: 0.1 },
+      { step: 'Accounts created', value: 20, pct_of_previous: 0.91, previous_step: 'Started sign-up', target_pct_of_previous: 0.95 },
+      { step: 'Logins', value: null, note: 'Waiting for the next PostHog sync; not zero', counts: 'people' },
+      { step: 'Projects created', value: 8, pct_of_previous: 0.4, previous_step: 'Accounts created', target_pct_of_previous: 0.5 },
+    ],
+    previous_window: { from: '2026-11-26', to: '2026-12-02', funnel: [{ step: 'Accounts created', value: 10 }, { step: 'Impressions', value: 5000 }] },
+    platforms: [{ platform: 'Google Ads', connected: true, spend_usd: 100, impressions: 8000, clicks: 80, landing_sessions_from_its_utm: 60, previous_spend_usd: 50 },
+      { platform: 'Meta Ads', connected: true, spend_usd: 60, impressions: 2000, clicks: 30, landing_sessions_from_its_utm: 3 }],
+    channels: [{ channel: 'Google Search ads', paid: true, sessions: 60, accounts: 16 }, { channel: 'Meta ads · Instagram and Facebook', paid: true, sessions: 3, accounts: 0 }],
+    pieces: [{ piece: 'rkt_a', sessions: 50, accounts: 10 }],
+    goal: { month: '2026-12', accounts_goal: 300, accounts_so_far: 20, required_by_today: 87, projected_at_month_end: 69 } };
+  const { context } = cleanRequest({ mode: 'insights', question: 'q', context: { campaigns: [rocket] } });
+  const sig = context.campaign_signals[0];
+  assert.equal(sig.key, 'rocket');
+  assert.equal(sig.days, 7);
+  assert.equal(sig.totals.spend_usd, 160);
+  assert.equal(sig.totals.per_account_usd, 8);
+  assert.equal(sig.totals.accounts_change_pct, 100);
+  assert.equal(sig.totals.accounts_per_100_landing_sessions, 5);
+  assert.equal(sig.small_sample, false, '400 sessions is enough to read');
+  assert.deepEqual(sig.steps_vs_target.map((x) => x.step), ['Clicks to the landing', 'Projects created'], 'Landing sessions, Started sign-up and Accounts created are never sized');
+  assert.equal(sig.steps_vs_target[0].missing_at_target, 100);
+  assert.deepEqual(sig.no_data_steps, [{ step: 'Logins', note: 'Waiting for the next PostHog sync; not zero' }]);
+  const google = sig.platforms.find((p) => p.platform === 'Google Ads'), meta = sig.platforms.find((p) => p.platform === 'Meta Ads');
+  assert.equal(google.per_account_usd, 6.25);
+  assert.equal(google.spend_change_pct, 100);
+  assert.equal(meta.click_to_session_pct, 10);
+  assert.equal(meta.accounts_from_its_links, 0);
+  assert.equal(meta.per_account_usd, null, 'no accounts: no cost per account, not infinity');
+  assert.equal(sig.pieces[0].accounts_per_100_sessions, 20);
+  assert.deepEqual(sig.goal, { accounts_goal: 300, accounts_so_far: 20, required_by_today: 87, ahead_of_pace_by: -67, projected_at_month_end: 69, projected_share_of_goal_pct: 23 });
+});
+
+test('follow-ups carry the campaign in focus and ask with the server-side fallback; a refusal reads as a safe message', async () => {
+  const { ask } = require('../lib/assistant');
+  const sent = [];
+  const fetchImpl = async (url, o) => { sent.push(o); return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'Rocket is working.' }], stop_reason: 'end_turn' }) }; };
+  const r = await ask({ mode: 'question', question: 'How is Rocket doing?', focus: 'rocket', context: {} }, { apiKey: 'k', fetchImpl });
+  assert.equal(r.focus, 'rocket');
+  const body = JSON.parse(sent[0].body);
+  assert.equal(JSON.parse(body.messages[0].content).focus, 'rocket');
+  assert.equal(body.fallbacks, 'default');
+  assert.equal(sent[0].headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+  assert.equal(body.model, 'claude-sonnet-5-5');
+  const bogus = await ask({ mode: 'question', question: 'q', focus: '__proto__', context: {} }, { apiKey: 'k', fetchImpl });
+  assert.equal(bogus.focus, 'all', 'an unknown focus reads as all of Think4Ever');
+  const calls = [];
+  const noFallback = await ask({ mode: 'question', question: 'q', context: {} }, { apiKey: 'k', fetchImpl: async (u, o) => { calls.push(JSON.parse(o.body)); return calls.length === 1 ? { ok: false, status: 400, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'ok' }] }) }; } });
+  assert.equal(noFallback.answer, 'ok');
+  assert.equal(calls[1].fallbacks, undefined, 'a 400 asks again without the fallback');
+  await assert.rejects(ask({ mode: 'question', question: 'q', context: {} }, { apiKey: 'k', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'partial' }], stop_reason: 'refusal' }) }) }),
+    (e) => e.status === 502 && /declined this request/.test(e.message));
+});
+
+test('the client sends every campaign brief once per data load, and the follow-up asks about the campaign picked', async () => {
+  const App = clientAssistant();
+  let built = 0;
+  App.channels = { CAMPAIGNS: [{ key: 'latam', name: 'LATAM' }, { key: 'rocket', name: 'Rocket' }] };
+  App.overviewWindow = () => ({ from: '2026-12-03', to: '2026-12-09' });
+  App.campaignBrief = (key, from, to) => { built += 1; return { key, name: key, status: 'live', from, to, funnel: [] }; };
+  App.S.data.generated_at = '2026-12-09T10:00:00Z';
+  const first = App.assistant.context();
+  assert.deepEqual(JSON.parse(JSON.stringify(first.campaigns.map((c) => c.key))), ['all', 'latam', 'rocket']);
+  App.assistant.context();
+  assert.equal(built, 3, 'briefs are built once per data load and window');
+  App.S.data.generated_at = '2026-12-09T11:00:00Z';
+  App.assistant.context();
+  assert.equal(built, 6, 'a new data load builds them again');
+  let request;
+  App.api = async (url, o) => { request = JSON.parse(o.body); return { answer: 'ok' }; };
+  App.assistant.state.tab = 'rocket';
+  await App.assistant.ask('Where should the next dollar go?');
+  assert.equal(request.focus, 'rocket');
+  assert.equal(request.context.campaigns.length, 3);
+  assert.match(App.assistant.state.answerPeriod, /^Rocket · /);
+});
+
+test('Nov 23: Landing sessions are never sized against clicks, and Meta reads its own clicks against its own UTM sessions', () => {
+  // All countries, Nov 23: 1,201 clicks, all Meta; 291 landing sessions from every source, 140 of them with Meta's UTM.
+  const overview_funnel = {
+    window: 'Nov 23', country: 'All countries',
+    steps: [
+      { step: 'Impressions', value: 6350 },
+      { step: 'Clicks to the landing', value: 1201, pct_of_previous: 1201 / 6350, previous_step: 'Impressions', target_pct_of_previous: 0.1 },
+      { step: 'Landing sessions', value: 291, pct_of_previous: 291 / 1201, previous_step: 'Clicks to the landing', target_pct_of_previous: 0.85 },
+      { step: 'Started sign-up', value: 10, with_registration_started: 8, pct_of_previous: 10 / 291, previous_step: 'Landing sessions', target_pct_of_previous: 0.5 },
+      { step: 'Accounts created', value: 6, pct_of_previous: 0.6, previous_step: 'Started sign-up', target_pct_of_previous: 0.7 },
+    ],
+    weakest_step: { from: 'Clicks to the landing', to: 'Landing sessions', continue: 291 / 1201 },
+    channels: [{ channel: 'Meta Ads', impressions: 6350, clicks: 1201, sessions_from_its_utm: 140 }],
+    spend: [{ platform: 'Meta Ads', spend: 11.46 }],
+    by_channel: [
+      { channel: 'Meta Ads · Instagram and Facebook', group: 'general', platform: 'Meta Ads', accounts: 0, builders: 0 },
+      { channel: 'No UTM', group: 'general', accounts: 6, builders: 1 },
+    ],
+  };
+  const { context } = cleanRequest({ mode: 'insights', question: 'q', context: { overview_funnel } });
+  const d = context.derived;
+  assert.equal(context.overview_funnel.channels[0].sessions_from_its_utm, 140, 'the sessions with its UTM reach the model');
+  assert.equal(d.steps_vs_target.some((x) => x.step === 'Landing sessions'), false, 'no people "missing" between clicks and sessions');
+  assert.notEqual(d.worst_step_vs_target && d.worst_step_vs_target.step, 'Landing sessions');
+  assert.equal(d.not_sized_steps.includes('Landing sessions'), false);
+  assert.ok(d.steps_vs_target.some((x) => x.step === 'Started sign-up'), 'Started sign-up stays sized');
+  assert.equal(context.overview_funnel.weakest_step, null, 'the card weakest step to Landing sessions is dropped');
+  const meta = d.spend.by_platform.find((x) => x.platform === 'Meta Ads');
+  assert.equal(meta.attribution, 'campaign link');
+  assert.equal(meta.accounts_from_its_links, 0, 'Meta has its link: zero accounts from it, not unknown');
+  assert.equal(meta.sessions_from_its_utm, 140);
+  assert.equal(meta.click_to_session_pct, 11.7);
+});
+
+test('click to session by platform is null when its sessions or clicks are missing', () => {
+  const { deriveSignals } = require('../lib/assistant');
+  const d = deriveSignals({
+    steps: [{ step: 'Impressions', value: 1000 }],
+    spend: [{ platform: 'Meta Ads', spend_usd: 5 }, { platform: 'Google Ads', spend_usd: 5 }],
+    channels: [{ channel: 'Meta Ads', clicks: 100, sessions_from_its_utm: null }, { channel: 'Google Ads', clicks: null, sessions_from_its_utm: 3 }],
+  });
+  assert.deepEqual(d.spend.by_platform.map((x) => x.click_to_session_pct), [null, null]);
+});
+
+test('both prompts say clicks to the landing to sessions is never sized, and the findings never invent ad settings', () => {
+  const { SYSTEM, INSIGHTS_SYSTEM } = require('../lib/assistant');
+  for (const p of [SYSTEM, INSIGHTS_SYSTEM]) {
+    assert.match(p, /Landing sessions count visits from every source/);
+    assert.match(p, /Clicks to the landing are only the sessions with a campaign UTM/);
+    assert.match(p, /LinkedIn sponsored impressions are not loaded/);
+    assert.match(p, /never treat platform clicks as visits/);
+    assert.match(p, /click_to_session_pct/);
+  }
+  assert.match(INSIGHTS_SYSTEM, /Never name an ad platform setting \(placements, Audience Network/);
+  assert.match(INSIGHTS_SYSTEM, /The ad platforms are Google Ads, Meta Ads, LinkedIn Ads and Reddit Ads/, 'LinkedIn Ads and Reddit Ads run since December');
+  assert.doesNotMatch(INSIGHTS_SYSTEM, /there are no LinkedIn ads|head of growth for LATAM/);
 });

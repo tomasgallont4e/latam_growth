@@ -11,6 +11,12 @@
   };
   U.pct = (n, d) => (!U.num(n) ? '–' : `${(Number(n) * 100).toFixed(d == null ? (Math.abs(n) < 0.1 && Number(n) !== 0 ? 2 : 1) : d)}%`);
   U.money = (n) => (!U.num(n) ? '–' : `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Math.abs(n) < 1000 ? 2 : 0, maximumFractionDigits: 2 })}`);
+  // Seconds as 45s or 2m 05s (average time on site, added 2026-12-07).
+  U.duration = (s) => {
+    if (!U.num(s)) return '–';
+    const t = Math.round(Number(s));
+    return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s`;
+  };
   U.value = (kind, n) => (kind === 'rate' ? U.pct(n) : kind === 'money' ? U.money(n) : U.fmt(n));
 
   // ---------- dates (ISO yyyy-mm-dd strings)

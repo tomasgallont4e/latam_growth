@@ -6,9 +6,13 @@
 })(function () {
   const norm = (v) => String(v || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
   const aliases = {
-    meta: ['meta', 'facebook', 'fb', 'instagram', 'ig', 'facebook.com', 'instagram.com'],
+    // an, msg and th are what Meta's {{site_source_name}} macro writes for Audience Network, Messenger and Threads.
+    // '{{site-source-name}}' is the macro itself, left unreplaced when an ad is opened outside a normal placement (seen 2026-12-10).
+    meta: ['meta', 'facebook', 'fb', 'instagram', 'ig', 'facebook.com', 'instagram.com', 'an', 'audience-network', 'msg', 'messenger', 'th', 'threads', '{{site-source-name}}'],
     linkedin: ['linkedin', 'linked-in', 'linkedin.com'],
     google_ads: ['google', 'googleads', 'google-ads', 'adwords'],
+    // Reddit Ads (2026-12-08, from-rocket-reddit: reddit / paid_social). Organic Reddit posts use medium community.
+    reddit: ['reddit', 'reddit.com'],
   };
   // A paid medium, whatever the platform (the goals spec: cpc, paid_social, paid, display...).
   const paidMedium = (medium) => /^(paid|paid-social|paid-search|cpc|ppc|display|cpm)$/.test(norm(medium));
