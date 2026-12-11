@@ -414,7 +414,7 @@
     // sessions with no entry page ((not set)) belong to no landing.
     const lRows = utm.filter((r) => CH.isCampaignLanding(c.key, r.landing_page, r.campaign) && !(c.key === 'latam' && /^\(not set\)$/i.test(String(r.landing_page || '(not set)').trim())));
     const lSessions = sessionsOf(lRows), lMine = sessionsOf(lRows.filter(isMine));
-    const lEs = sessionsOf(lRows.filter((r) => /\/es\/?$/i.test(D.path(r.landing_page))));
+    const lEs = sessionsOf(lRows.filter((r) => CH.isEsPage(D.path(r.landing_page))));
     // Average time on site: GA4 average session duration = total seconds ÷ sessions, over the rows that carry the time
     // (lib/connectors.js duration_seconds; rows synced before that day have none and are skipped, never read as 0).
     const timeOf = (rows) => {
@@ -700,7 +700,7 @@
   // Global view (row 7.1 of the global launch checklist, 2026-12-11): one day against the day before, by country and by
   // campaign. Sign-ups = PostHog accounts by first-touch campaign (internal and tests out); projects = PostHog projects by
   // first-touch campaign; spend = each ad platform's global rows (google_ads_global, meta_global…) by campaign name, in US
-  // dollars; sessions = GA4 sessions with a global campaign or on a /start landing without a LATAM campaign. By country
+  // dollars; sessions = GA4 sessions with a global campaign or on a /start landing that landingKey gives the global launch. By country
   // reads the campaign × country rows of lib/geo.js (no projects there). A source not synced yet reads "–", not 0.
   A.globalDay = (day) => {
     const U = A.ui, D = A.D, CH = A.channels, c = CH.campaign('global');

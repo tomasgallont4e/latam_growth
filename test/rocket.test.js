@@ -231,8 +231,9 @@ test('Rocket campaigns and the Rocket landing are recognized whatever the separa
   const A = dashboard();
   for (const c of ['from-rocket', 'from-rocket-search-en', 'From_Rocket_search_es', ' from-rocket ']) assert.equal(A.channels.isRocketCampaign(c), true, c);
   for (const c of ['rocket', 'from-rocketship', 'latam_search', '', null, '(not set)']) assert.equal(A.channels.isRocketCampaign(c), false, String(c));
-  for (const p of ['/rocket', '/rocket/', '/rocket/es', '/ROCKET/es/?gclid=1']) assert.equal(A.channels.isRocketLanding(p), true, p);
-  for (const p of ['/', '/rocketship', '/es/rocket', '/rocket/en', null]) assert.equal(A.channels.isRocketLanding(p), false, String(p));
+  // /es/rocket: HubSpot's /es/ language prefix (2026-12-11, /developer-network-co became /es/developer-network-co).
+  for (const p of ['/rocket', '/rocket/', '/rocket/es', '/ROCKET/es/?gclid=1', '/es/rocket', '/es/rocket/']) assert.equal(A.channels.isRocketLanding(p), true, p);
+  for (const p of ['/', '/rocketship', '/es/rocketship', '/fr/rocket', '/rocket/en', null]) assert.equal(A.channels.isRocketLanding(p), false, String(p));
 });
 
 test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter for one Rocket campaign', () => {
