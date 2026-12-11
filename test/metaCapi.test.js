@@ -24,7 +24,7 @@ const row = (over = {}) => ({
 });
 
 function withEnv(vars, fn) {
-  const keys = ['META_CAPI_TEST_CODE', 'META_CAPI_LIVE', 'CAPI_EVERY_MINUTES', ...capi.REQUIRED];
+  const keys = ['META_CAPI_TEST_CODE', 'META_CAPI_LIVE', 'CAPI_EVERY_MINUTES', 'HUBSPOT_TOKEN', ...capi.REQUIRED];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, vars);
@@ -242,3 +242,67 @@ test('server: the 30-minute timer starts with the automatic sync and goes throug
   assert.ok(auto > 0 && timer > auto, 'started only when the automatic sync is on');
   assert.match(src, /if \(capiRunning\) throw/);
 });
+
+test('fbc from HubSpot: the first page view fills in when PostHog has no click; PostHog still wins', async () => withEnv({}, async () => {
+  const created = ts(1);
+  const visits = new Map([
+    ['ana@example.com', { url: 'https://go.think4ever.com/latam?utm_source=an&fbclid=IwHUB_1&utm_campaign=x', ts: created - 2 * H }],
+    ['bo@example.org', { url: 'https://go.think4ever.com/latam?fbclid=IwHUB_2', ts: created - H }],
+    ['late@example.org', { url: 'https://go.think4ever.com/latam?fbclid=IwLATE', ts: created + 2 * H }],
+    ['noclick@example.org', { url: 'https://go.think4ever.com/latam?utm_source=an', ts: created - H }],
+  ]);
+  let asked = [];
+  const hubspot = async (emails) => { asked = emails; return visits; };
+  const rows = [
+    fbRow({ uid: 'a1', ts: created }),
+    fbRow({ uid: 'a2', ts: created, email: 'bo@example.org', fbid: 'IwPOSTHOG', fbts: created - 3 * H }),
+    fbRow({ uid: 'a3', ts: created, email: 'late@example.org' }),
+    fbRow({ uid: 'a4', ts: created, email: 'noclick@example.org' }),
+  ];
+  const out = await capi.run({ store: memStore(), rows, hubspot, now: NOW });
+  assert.equal(out.mode, 'dry');
+  assert.equal(out.eligible, 4);
+  assert.equal(out.with_fbc, 2, 'a1 from HubSpot, a2 from PostHog');
+  assert.equal(out.with_fbc_hubspot, 1);
+  assert.deepEqual(asked.sort(), [' Ana@Example.com ', 'late@example.org', 'noclick@example.org'].sort(), 'only accounts without a PostHog click are looked up');
+  assert.ok(!JSON.stringify(out).toLowerCase().includes('example'), 'no emails in the summary');
+  // The event itself: fbc from HubSpot dated by the first page view, in ms.
+  const e = capi.buildEvent({ ...fbRow({ ts: created }), hs_first_url: visits.get('ana@example.com').url, hs_first_ts: created - 2 * H });
+  assert.equal(e.user_data.fbc, `fb.1.${(created - 2 * H) * 1000}.IwHUB_1`);
+  assert.equal(capi.buildEvent({ ...fbRow({ ts: created }), hs_first_url: 'https://go.think4ever.com/?fbclid=IwLATE', hs_first_ts: created + 2 * H }).user_data.fbc, undefined, 'a later visit is not sent');
+  assert.equal(capi.logLine(out).includes(' fbc 2 fbp 0 fbc_hubspot 1 '), true, capi.logLine(out));
+}));
+
+test('HubSpot first visits: batch read by e-mail, 100 per call, 207 accepted, failures never stop the run', async () => withEnv({ HUBSPOT_TOKEN: 'tok' }, async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push({ url, auth: opts.headers.Authorization, n: body.inputs.length, idProperty: body.idProperty, props: body.properties });
+    const results = body.inputs.slice(0, 2).map((x, i) => ({ properties: { email: x.id.toUpperCase(), hs_analytics_first_url: `https://go.think4ever.com/latam?fbclid=Iw${i}`, hs_analytics_first_timestamp: i ? '1765468931123' : '2026-12-11T16:02:11.000Z' } }));
+    return { ok: false, status: 207, json: async () => ({ results }) };
+  };
+  const emails = Array.from({ length: 150 }, (_, i) => `p${i}@example.org`).concat(['P0@Example.org', 'no-at-sign']);
+  const m = await capi.hubspotFirstVisits(emails, { fetchFn, log: quietLog() });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((c) => c.n), [100, 50]);
+  assert.equal(calls[0].url, 'https://api.hubapi.com/crm/v3/objects/contacts/batch/read');
+  assert.equal(calls[0].auth, 'Bearer tok');
+  assert.equal(calls[0].idProperty, 'email');
+  assert.deepEqual(calls[0].props, ['email', 'hs_analytics_first_url', 'hs_analytics_first_timestamp']);
+  assert.equal(m.get('p0@example.org').ts, Math.floor(Date.parse('2026-12-11T16:02:11.000Z') / 1000));
+  assert.equal(m.get('p1@example.org').ts, 1765468931);
+  const log = quietLog();
+  const failed = await capi.hubspotFirstVisits(['a@example.org'], { fetchFn: async () => ({ ok: false, status: 429, json: async () => ({}) }), log });
+  assert.equal(failed.size, 0);
+  const thrown = await capi.hubspotFirstVisits(['a@example.org'], { fetchFn: async () => { throw new Error('network down'); }, log });
+  assert.equal(thrown.size, 0);
+  assert.ok(log.lines.some((l) => l.includes('429')) && log.lines.some((l) => l.includes('network down')));
+  assert.ok(!log.lines.join('\n').includes('example'), 'no emails in the log');
+}));
+
+test('HubSpot first visits: nothing is read without HUBSPOT_TOKEN', async () => withEnv({}, async () => {
+  let calls = 0;
+  const m = await capi.hubspotFirstVisits(['a@example.org'], { fetchFn: async () => { calls++; return {}; } });
+  assert.equal(m.size, 0);
+  assert.equal(calls, 0);
+}));
