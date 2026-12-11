@@ -156,6 +156,10 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // Any campaign other than LATAM (Rocket, Lovable…): what the LATAM views leave out.
   function isOtherCampaign(c) { return campaignKey(c) !== 'latam'; }
   function isOtherLanding(page, campaign) { return landingKey(page, campaign) !== 'latam'; }
+  // A shared landing (the global /start pages): its visits belong to LATAM or to the global launch by their campaign. Page
+  // views carry no campaign, so the Pages tab lists these pages under LATAM and under their own campaign (2026-12-11:
+  // LATAM paid traffic moved from /latam and /latam-br to /start/es and /start/pt-br).
+  function isSharedLanding(page) { const p = String(page == null ? '' : page).trim().split('?')[0]; return OWNED.some((x) => x.sharedLanding && x.landing.test(p)); }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
@@ -178,7 +182,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, CAMPAIGNS, campaign, campaignKey, landingKey, isCampaign, isCampaignLanding, isOtherCampaign, isOtherLanding, classify, isRocketCampaign, isRocketLanding, isTest, isTestPiece, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, CAMPAIGNS, campaign, campaignKey, landingKey, isCampaign, isCampaignLanding, isOtherCampaign, isOtherLanding, isSharedLanding, classify, isRocketCampaign, isRocketLanding, isTest, isTestPiece, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);

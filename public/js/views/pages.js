@@ -48,12 +48,14 @@
     }
     // One campaign at a time (2026-12-08), every campaign in the Rocket layout: Rocket, Lovable and Anything.com see the pages of their
     // landing (go.think4ever.com/rocket…, /lovable…); LATAM sees every other go.think4ever.com page. The website and the
-    // platform carry no campaign, so LATAM also lists them, in a card of their own.
+    // platform carry no campaign, so LATAM also lists them, in a card of their own. The shared /start pages (2026-12-11: LATAM
+    // paid traffic moved to /start/es and /start/pt-br) show in LATAM and in Global launch, since a page view has no campaign.
     const CH = A.channels, key = S.campaign || 'latam', camp = CH.campaign(key), latam = key === 'latam';
-    const onLanding = (p) => p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) !== 'latam';
+    const shared = (p) => !!(CH.isSharedLanding && CH.isSharedLanding(p.path.replace(/ .*$/, '')));
+    const onLanding = (p) => p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) !== 'latam' && !shared(p);
     const all = pageRows(S.from, S.to).filter((p) => (latam ? !onLanding(p) : p.site === 'go.think4ever.com' && CH.landingKey(p.path.replace(/ .*$/, '')) === key));
     const land = latam ? all.filter((p) => p.site === 'go.think4ever.com') : all;
-    const where = latam ? 'go.think4ever.com without /rocket, /lovable, /ready and /anything' : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
+    const where = latam ? `go.think4ever.com without /rocket, /lovable, /ready and /anything${land.some(shared) ? ', the shared /start pages included' : ''}` : `go.think4ever.com${camp.landingLabel.replace(/ and /, ' and go.think4ever.com')}`;
     const views = land.reduce((n, p) => n + p.views, 0), secs = land.reduce((n, p) => n + p.seconds, 0);
     const link = (p) => (/:id|\(other pages\)/.test(p.path) ? `<code>${U.esc(p.path)}</code>` : `<a href="https://${U.esc(p.page.replace(/ .*$/, ''))}" target="_blank" rel="noopener">${U.esc(p.path)}</a>`);
     const cols = [
@@ -70,8 +72,8 @@
     const card = U.card({ cls: 'pages-card', title: `Pages of the ${camp.name} landing`, sub: `${U.fmt(land.length)} pages · ${U.fmt(views)} views · ${U.win(S.from, S.to)}`,
       body: land.length ? landTable : U.empty(`No views of ${latam ? where : camp.landingLabel} in these dates`, !latam && S.to < camp.start ? `The ${camp.name} campaign starts on ${U.dshort(camp.start)}.` : 'Widen the dates at the top.') });
     const head = latam
-      ? `${U.win(S.from, S.to)}. Every go.think4ever.com page that is not the Rocket, Lovable or Anything.com landing, from GA4. The website and the platform carry no campaign, so they are LATAM's too: they are listed below, from PostHog.`
-      : `${U.win(S.from, S.to)}. The ${camp.name} landing on go.think4ever.com, from GA4. The website and the platform carry no campaign, so they are in LATAM Pages.`;
+      ? `${U.win(S.from, S.to)}. Every go.think4ever.com page that is not the Rocket, Lovable or Anything.com landing, from GA4. The /start pages are shared with the global launch: a page view carries no campaign, so they show here and in Global launch Pages. The website and the platform carry no campaign, so they are LATAM's too: they are listed below, from PostHog.`
+      : `${U.win(S.from, S.to)}. The ${camp.name} landing on go.think4ever.com, from GA4.${camp.sharedLanding ? ' Its pages are shared with LATAM, whose paid traffic lands on /start/es and /start/pt-br: a page view carries no campaign, so they also show in LATAM Pages.' : ''} The website and the platform carry no campaign, so they are in LATAM Pages.`;
     return U.section(`Most visited pages · ${camp.name}`, head, tiles) + `<section class="section">${card}</section>` + (latam ? sitesCard(all) : '');
   }
 

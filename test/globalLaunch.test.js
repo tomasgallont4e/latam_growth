@@ -45,3 +45,30 @@ test('global ad rows leave LATAM spend; LATAM launch_ rows stay', () => {
   ];
   assert.deepEqual(separateCampaigns(rows).map((r) => r.source), ['meta_global', 'meta', 'google_ads_global', 'google_ads', 'reddit_ads_global']);
 });
+
+// 2026-12-11: LATAM paid traffic moved from /latam and /latam-br to /start/es and /start/pt-br. A GA4 page view carries no
+// campaign, so the shared /start pages show in LATAM Pages and in Global launch Pages; other campaign landings stay apart.
+test('the shared /start pages show in LATAM Pages and in Global launch Pages', () => {
+  assert.equal(channels.isSharedLanding('/start/es'), true);
+  assert.equal(channels.isSharedLanding('/start/pt-br?utm_source=fb'), true);
+  assert.equal(channels.isSharedLanding('/start'), true);
+  assert.equal(channels.isSharedLanding('/latam'), false);
+  assert.equal(channels.isSharedLanding('/rocket'), false);
+
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const FILES = ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js',
+    'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/acquisition.js', 'views/campaign.js', 'views/pages.js', 'app.js'];
+  const App = { views: {}, render() {}, store: () => undefined, resolve: (x) => x, api: () => new Promise(() => {}), targets: { ensure() {}, strip: () => '' } };
+  const elements = new Map();
+  const context = vm.createContext({ window: { App }, location: { hash: '' }, document: {
+    getElementById(id) { if (!elements.has(id)) elements.set(id, { options: [{ value: 'day' }], addEventListener() {} }); return elements.get(id); },
+  } });
+  for (const file of FILES) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
+  const view = (page, value) => ({ source: 'ga4', metric: 'ga_page_views', date: '2026-12-11', dim: 'page', dim_value: `go.think4ever.com${page}`, value });
+  App.S.from = '2026-12-11'; App.S.to = '2026-12-11'; App.S.exInt = true;
+  App.S.data = { metrics: [view('/start/es', 40), view('/start/pt-br', 12), view('/latam', 7), view('/rocket', 5)], snapshots: [], events: [], sources: [] };
+  const pagesOf = (campaign) => { App.S.campaign = campaign; const html = App.views.pages.render(); return ['/start/es', '/start/pt-br', '/latam', '/rocket'].filter((p) => html.includes(`>${p}</a>`)); };
+  assert.deepEqual([...pagesOf('latam')], ['/start/es', '/start/pt-br', '/latam']);
+  assert.deepEqual([...pagesOf('global')], ['/start/es', '/start/pt-br']);
+  assert.deepEqual([...pagesOf('rocket')], ['/rocket']);
+});
