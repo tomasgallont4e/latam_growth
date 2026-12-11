@@ -444,8 +444,8 @@
   D.rocketLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isRocketLanding(r.landing_page)) : null);
   // The same for any campaign's landing (2026-12-08: Lovable's /lovable), and for every campaign landing at once
   // (what Overview's LATAM landing leaves out).
-  D.campaignLandingRows = (key, from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isCampaignLanding(key, r.landing_page)) : null);
-  D.otherLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isOtherLanding(r.landing_page)) : null);
+  D.campaignLandingRows = (key, from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isCampaignLanding(key, r.landing_page, r.campaign)) : null);
+  D.otherLandingRows = (from = S.from, to = S.to) => (D.snap('ga4', 'utm_attribution') ? D.utmRows(from, to).filter((r) => A.channels.isOtherLanding(r.landing_page, r.campaign)) : null);
   // Coverage row of the paged report ({ rows, parts, truncated }), or null for older loads.
   D.utmCoverage = () => { const s = D.snap('ga4', 'utm_attribution_coverage'); return s && s.rows && s.rows[0] ? s.rows[0] : null; };
   // Non-Internal people by first-touch source / medium / campaign / content, from ph_accounts_utm (accounts

@@ -182,11 +182,11 @@
   // from-rocket (channels.isRocketCampaign), and for GA4 also an entry on /rocket or /rocket/es; LATAM = the rest.
   // Since 2026-12-08 one scope per campaign (public/js/channels.js CAMPAIGNS): Lovable like Rocket, and LATAM = no campaign.
   const SCOPE = {
-    latam: { name: 'LATAM', clarity: (c) => !A.channels.isOtherCampaign(c), ga: (campaign, page) => !(A.channels.isOtherCampaign(campaign) || A.channels.isOtherLanding(page)),
+    latam: { name: 'LATAM', clarity: (c) => !A.channels.isOtherCampaign(c), ga: (campaign, page) => !(A.channels.isOtherCampaign(campaign) || A.channels.isOtherLanding(page, campaign)),
       what: 'every campaign except Rocket (from-rocket…), Lovable (from-lovable… and ready-…) and Anything.com (from-anything…), untagged visits included', gaWhat: 'no from-rocket, from-lovable, ready- or from-anything campaign and no entry on /rocket, /lovable, /ready or /anything' },
   };
   for (const c of A.channels.CAMPAIGNS.filter((x) => x.key !== 'latam')) {
-    SCOPE[c.key] = { name: c.name, clarity: (v) => A.channels.isCampaign(c.key, v), ga: (campaign, page) => A.channels.isCampaign(c.key, campaign) || A.channels.isCampaignLanding(c.key, page),
+    SCOPE[c.key] = { name: c.name, clarity: (v) => A.channels.isCampaign(c.key, v), ga: (campaign, page) => A.channels.isCampaign(c.key, campaign) || A.channels.isCampaignLanding(c.key, page, campaign),
       what: `campaigns starting with ${c.utmLabel || c.prefix}`, gaWhat: `a ${c.utmLabel || c.prefix} campaign or an entry on ${c.landingLabel}` };
   }
   const campaignRaw = (r) => String(clarityField(r, ['Campaign']) || '');

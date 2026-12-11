@@ -126,7 +126,7 @@
     const CH = A.channels, link = String((r && r.link) || '');
     const byUtm = CH.campaignKey(r && r.utm_campaign);
     if (byUtm !== 'latam') return byUtm;
-    return /^https?:\/\/go\.think4ever\.com\//i.test(link) ? CH.landingKey(link.replace(/^https?:\/\/[^/]+/, '')) : 'latam';
+    return /^https?:\/\/go\.think4ever\.com\//i.test(link) ? CH.landingKey(link.replace(/^https?:\/\/[^/]+/, ''), r && r.utm_campaign) : 'latam';
   };
   const isRocketPost = (r) => postCampaign(r) === 'rocket';
   A.isRocketPost = isRocketPost;
