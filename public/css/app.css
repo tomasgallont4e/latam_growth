@@ -993,3 +993,29 @@ body[data-page="executive"] .test-field { display: none; }
 .geo-legend i { display: inline-block; width: 22px; height: 10px; border-radius: 2px; background: var(--series-a); }
 .geo-legend i.none { background: var(--color-border-strong); }
 .geo-legend .gap { width: 10px; }
+/* Campaign review (2026-12-09): one tab per campaign, then what works, what does not and what to do next. */
+.insight-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.insight-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 10px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text-secondary); font: 600 12px var(--font-body); cursor: pointer; }
+.insight-tab:hover { border-color: var(--color-border-strong); color: var(--color-text); }
+.insight-tab.on { border-color: var(--color-primary, #6366f1); background: var(--color-primary-soft, rgba(99,102,241,.12)); color: var(--color-text); }
+.insight-tab:focus-visible { outline: 2px solid var(--color-primary, #6366f1); outline-offset: 2px; }
+.insight-verdict { display: inline-block; padding: 2px 7px; border-radius: 999px; font: 700 10px var(--font-body); letter-spacing: .03em; white-space: nowrap; }
+.insight-verdict.v-good { background: var(--soft-success); color: var(--color-success); }
+.insight-verdict.v-warn { background: var(--soft-warning); color: var(--color-warning); }
+.insight-verdict.v-bad { background: var(--soft-error); color: var(--color-error); }
+.insight-verdict.v-neutral { background: var(--color-surface-2); color: var(--color-text-muted); border: 1px solid var(--color-border); }
+.insight-section .insight-headline { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font: 400 14px/1.4 var(--font-body); color: var(--color-text); }
+.insight-section .insight-headline b { font-weight: 700; }
+.insight-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.insight-col { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+.insight-col h4 { margin: 0 0 6px; font: 700 10.5px var(--font-body); letter-spacing: .06em; text-transform: uppercase; }
+.insight-col.c-good h4 { color: var(--color-success); }
+.insight-col.c-bad h4 { color: var(--color-error); }
+.insight-col.c-next h4 { color: var(--color-primary-text, #6366f1); }
+.insight-col ul { display: grid; gap: 7px; margin: 0; padding-left: 16px; color: var(--color-text); font-size: 12.5px; line-height: 1.5; }
+.insight-col li { overflow-wrap: anywhere; }
+.insight-none { margin: 0; color: var(--color-text-muted); font-size: 12px; }
+.growth-assistant-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.growth-assistant-focus { display: inline-flex; align-items: center; gap: 6px; }
+.growth-assistant-focus select { min-height: 30px; padding: 4px 8px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font: 500 12px var(--font-body); }
+@media (max-width: 900px) { .insight-cols { grid-template-columns: 1fr; } }

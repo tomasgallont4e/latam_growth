@@ -28,6 +28,7 @@ const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
 const { separateRocket } = require('./lib/latamScope');
+const campaignMap = require('./lib/campaignMap');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -588,9 +589,14 @@ async function autoSync() {
   }
   // After the connectors: new accounts to Meta (dry unless META_CAPI_TEST_CODE or META_CAPI_LIVE=1).
   if (metaCapi.configured()) {
-    try { const r = await runCapi(); console.log('capi', r.mode, 'eligible', r.eligible, 'sent', r.sent, 'received', r.events_received || 0, JSON.stringify(r.skipped)); }
+    try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
+  // Last: which campaign each section read in the last 3 days (lib/campaignMap.js), names and sums only.
+  try {
+    const map = campaignMap.campaignMap({ metrics: await store.list('metric'), snapshots: await store.list('snapshot') });
+    for (const line of campaignMap.logLines(map)) console.log(line);
+  } catch (e) { console.warn('campaign map skipped:', e.message); }
 }
 
 (async () => {
@@ -617,4 +623,7 @@ async function autoSync() {
   }
   void autoSync();
   setInterval(autoSync, Math.max(1, Number(process.env.SYNC_EVERY_HOURS || 6)) * 3600e3);
+  // New accounts to Meta on their own timer too (CAPI_EVERY_MINUTES, default 30), so they arrive within
+  // about half an hour instead of in 6-hour batches. One run at a time; capi_sent prevents resends.
+  metaCapi.startSchedule({ runJob: () => runCapi() });
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });
