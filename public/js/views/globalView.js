@@ -212,7 +212,7 @@
     const U = A.ui, L = A.launch, of = (l, n) => L.NAMES.find((x) => x.market === l.name && x.network === n.key);
     const table = U.table([{ t: 'Language', f: (l) => U.esc(l.name) }, ...L.NETWORKS.map((n) => ({ t: n.name, f: (l) => { const name = of(l, n); return name ? `<code class="gv-code">${U.esc(name.campaign)}</code>` : '<span class="text-muted">As English</span>'; } }))], L.MARKETS);
     return U.card({ cls: 'gv-names', title: 'Campaign names', sub: 'One per language and network, India apart', right: `<button type="button" class="btn btn-secondary btn-sm" data-gv="csv">${U.icon('download')} Download names and links</button>`,
-      body: `${table}<p class="card-note">The country or group code in a launch_ campaign gives its region: glb, es (Spain), pt (Portugal), arabic and the other codes outside LATAM count as Global launch; ar (Argentina), br (Brazil), co, mx, latam, rioplata and the other LATAM codes stay in LATAM. The page sets the No ad name by itself when a visit has no campaign; with no code the page decides (/es/start and the Brazil page are LATAM).</p>` });
+      body: `${table}<p class="card-note">The country or group code in a launch_ campaign gives its region: glb, es (Spain), pt (Portugal), arabic and the other codes outside LATAM count as Global launch; ar (Argentina), br (Brazil), co, mx, latam, rioplata and the other LATAM codes stay in LATAM. The page sets the No ad name by itself when a visit has no campaign; with no code the page decides (/es/start and the Brazil page are LATAM), and with no page that decides it is Global.</p>` });
   }
 
   function render() {

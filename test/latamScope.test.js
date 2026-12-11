@@ -58,9 +58,9 @@ test('Anything.com campaigns (anything.com users moving over) are their own camp
   // from-anything, and Anything's former name (from-createanything) too.
   for (const c of ['from-anything', 'From_Anything_Search_EN', 'from-anything-meta', 'from-createanything', 'from-create-anything-search-en']) assert.equal(channels.campaignKey(c), 'anything', c);
   for (const c of ['from-anythingx', 'from-create', 'anything']) assert.equal(channels.campaignKey(c), 'latam', c);
-  // Since 2026-12-11 the code in a launch_ campaign gives its region (test/globalRegion.test.js); one with no code is
-  // not claimed by the launch and stays in LATAM, like any campaign without an owner.
-  assert.equal(channels.campaignKey('launch_anything_202612'), 'latam');
+  // Since 2026-12-11 the code in a launch_ campaign gives its region (test/globalRegion.test.js); one with no code follows
+  // its page, and with no page it is Global launch, not Anything.com.
+  assert.equal(channels.campaignKey('launch_anything_202612'), 'global');
   assert.equal(channels.campaignKey('launch_meta_glb_202612'), 'global');
   assert.equal(channels.campaignKey('from-lovable'), 'lovable');
   assert.equal(channels.landingKey('/anything'), 'anything');

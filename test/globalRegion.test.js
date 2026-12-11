@@ -23,7 +23,7 @@ test('the country or group code in utm_campaign decides the region: ar is Argent
   for (const c of GLOBAL) assert.equal(channels.campaignKey(c), 'global', c);
   // No code: not claimed by the launch (the welcome email, the old /latam page default, a campaign of another program).
   for (const c of ['launch_welcome_202612', 'landing-v1-es', 'developer_network_co_202611', 'newsletter_dec', '', '(not set)']) assert.equal(channels.campaignRegion(c), '', c || '(empty)');
-  assert.equal(channels.campaignKey('launch_welcome_202612'), 'latam');
+  assert.equal(channels.campaignKey('launch_welcome_202612'), 'global', 'a launch_ campaign with no code and no page is Global');
   assert.equal(channels.classify({ source: 'facebook', medium: 'paid_social', campaign: 'launch_meta_rioplata_202612' }), 'meta');
   assert.equal(channels.classify({ source: 'google', medium: 'cpc', campaign: 'launch_search_arabic_202612' }), 'global');
   assert.equal(channels.classify({ source: 'linkedin', medium: 'social', campaign: 'launch_organic_glb_202612' }), 'global');
@@ -99,4 +99,55 @@ test('the campaign map lists untagged sessions on every /start page and on the D
   const map = campaignMap({ metrics: [], snapshots: [{ source: 'ga4', key: 'utm_attribution', rows: pages.map(([p, n]) => row(p, n)) }], today: '2026-12-11' });
   assert.deepEqual(map.untagged, { '/developer-network-co l.instagram.com/referral': 2, '/es/developer-network-co l.instagram.com/referral': 4,
     '/es/start l.instagram.com/referral': 3, '/fr/start l.instagram.com/referral': 1, '/latam l.instagram.com/referral': 5 });
+});
+
+// 2026-12-11, 5:10 p.m.: a launch_ campaign with no region code (the welcome email reaches sign-ups of every country)
+// follows its page, and is Global when no page decides. Product campaigns count as before.
+test('a launch_ campaign with no code follows its page, and with no page that decides it is Global', () => {
+  const W = 'launch_welcome_202612';
+  assert.equal(channels.isCodelessLaunch(W), true);
+  assert.equal(channels.campaignRegion(W), '');
+  assert.equal(channels.campaignKey(W), 'global');
+  for (const p of ['/fr/start', '/start', '/es-es/start', '/ar/start', '/pt-pt/start', '/de/think4ever']) {
+    assert.equal(channels.visitKey(W, p), 'global', p);
+    assert.equal(channels.landingKey(p, W), 'global', p);
+  }
+  for (const p of ['/es/start', '/es/start?lp=latam', '/pt-br/start', '/pt-br/think4ever', '/es/think4ever', '/start/es-ar', '/latam', '/latam-br', '/es/developer-network-co']) {
+    assert.equal(channels.visitKey(W, p), 'latam', p);
+    assert.equal(channels.landingKey(p, W), 'latam', p);
+  }
+  for (const p of [undefined, '', '(not set)', '/', '/blog', '/es/other']) assert.equal(channels.visitKey(W, p), 'global', String(p));
+  // A product landing keeps its campaign.
+  assert.equal(channels.visitKey(W, '/rocket'), 'rocket');
+  assert.equal(channels.visitKey(W, '/es/anything'), 'anything');
+  assert.equal(channels.visitKey(W, '/lovable'), 'lovable');
+  // A launch_ campaign with a code keeps it on any page.
+  assert.equal(channels.visitKey('launch_meta_co_202612', '/fr/start'), 'latam');
+  assert.equal(channels.visitKey('launch_meta_spain_202612', '/es/start'), 'global');
+  assert.equal(channels.visitKey('launch_global_esar_202612', '/start'), 'latam');
+  assert.equal(channels.isCodelessLaunch('launch_meta_co_202612'), false);
+  assert.equal(channels.isCodelessLaunch('newsletter_dec'), false);
+});
+
+test('product campaigns count as before: rocket, anything, lovable and developer network', () => {
+  for (const [c, key] of [['from-rocket', 'rocket'], ['from-rocket-search-en', 'rocket'], ['from-anything-meta', 'anything'], ['from-createanything', 'anything'],
+    ['from-lovable', 'lovable'], ['ready-lovable', 'lovable'], ['developer-network', 'latam'], ['developer_network_co_202611', 'latam']]) {
+    assert.equal(channels.campaignKey(c), key, c);
+    assert.equal(channels.isCodelessLaunch(c), false, c);
+    for (const p of ['/es/start', '/rocket', '/es/developer-network-co', '/latam']) {
+      const before = channels.campaignKey(c) !== 'latam' ? channels.campaignKey(c) : channels.landingKey(p, c);
+      assert.equal(channels.visitKey(c, p), before, `${c} ${p}`);
+    }
+  }
+});
+
+test('sign-up steps, Landing and LinkedIn posts read a launch_ campaign with no code by its page', () => {
+  const { campaignMap } = require('../lib/campaignMap');
+  const step = (campaign, landing, users) => ({ date: '2026-12-11', event: 'signup_submitted', campaign, landing, users });
+  const map = campaignMap({ metrics: [], snapshots: [{ source: 'ga4', key: 'inapp_signup', rows: [
+    step('launch_welcome_202612', '/fr/start', 2), step('launch_welcome_202612', '/es/start', 3), step('launch_welcome_202612', '(not set)', 1),
+    step('from-rocket', '/es/start', 4), step('launch_meta_co_202612', '/fr/start', 5)] }], today: '2026-12-11' });
+  assert.equal(map.signupSteps.global.email, 3, 'welcome on /fr/start and with no page');
+  assert.equal(map.signupSteps.latam.email, 8, 'welcome on /es/start and launch_meta_co on /fr/start');
+  assert.equal(map.signupSteps.rocket.email, 4);
 });

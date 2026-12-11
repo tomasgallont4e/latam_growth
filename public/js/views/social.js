@@ -124,9 +124,9 @@
   // postCampaign says whose post it is, and each campaign tab shows its own posts.
   const postCampaign = (r) => {
     const CH = A.channels, link = String((r && r.link) || '');
-    const byUtm = CH.campaignKey(r && r.utm_campaign);
-    if (byUtm !== 'latam') return byUtm;
-    return /^https?:\/\/go\.think4ever\.com\//i.test(link) ? CH.landingKey(link.replace(/^https?:\/\/[^/]+/, ''), r && r.utm_campaign) : 'latam';
+    // With a go.think4ever.com link the page counts too (visitKey: a launch_ campaign with no code follows the page).
+    const page = /^https?:\/\/go\.think4ever\.com\//i.test(link) ? link.replace(/^https?:\/\/[^/]+/, '') : '';
+    return page ? CH.visitKey(r && r.utm_campaign, page) : CH.campaignKey(r && r.utm_campaign);
   };
   const isRocketPost = (r) => postCampaign(r) === 'rocket';
   A.isRocketPost = isRocketPost;
