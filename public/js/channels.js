@@ -55,14 +55,17 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     + `|(?:${NETWORKS})[-_](?!(?:${LATAM_CODES})(?:[-_]|$))[a-z]{2}(?:[-_]|$))`);
   // The /start landing of the global launch in both of HubSpot's URL shapes: /start and /start/{language} until the
   // morning of 2026-12-11 (GA4 rows of those days keep it), and the language group /{language}[-{region}]/start since
-  // then (/start in English, /es/start, /es-es/start, /fr/start, /de/start, /it/start, later /ar/start, /ja/start,
-  // /es-ar/start…), plus /pt-br/think4ever while HubSpot keeps that slug for Portuguese (it may become /pt-br/start).
-  // Only /start itself: /es/developer-network-co and every other page under /es/ stay out.
+  // then (the 16 pages of 2026-12-11, 2:30 p.m.: /start in English, /es/start, /es-es/start, /pt-br/start, /fr/start,
+  // /de/start, /it/start, /nl-nl/start, /sv/start, /ru/start, /zh-cn/start, /ja/start, /ko/start, /ar/start, /el/start,
+  // /hr/start), plus /{language}[-{region}]/think4ever, the slug HubSpot gave some languages before /start (Portuguese
+  // /pt-br/think4ever, Arabic /ar/think4ever). Only /start and that slug: /es/developer-network-co and every other page
+  // under /es/ stay out.
   const LANG = '[a-z]{2}(?:-[a-z0-9]{2,4})?';
-  const START_PAGES = new RegExp(`^/(?:start(?:/${LANG})?|${LANG}/start|pt-br/think4ever)/?$`, 'i');
+  const START_PAGES = new RegExp(`^/(?:start(?:/${LANG})?|${LANG}/(?:start|think4ever))/?$`, 'i');
   // The /start pages shared with LATAM: Spanish for Latin America (/es/start, before /start/es) and Portuguese for Brazil
-  // (/pt-br/think4ever or /pt-br/start, before /start/pt-br). LATAM's paid traffic lands there with LATAM campaigns.
-  const SHARED_START = /^\/(?:start\/(?:es|pt-br)|es\/start|pt-br\/(?:start|think4ever))\/?$/i;
+  // (/pt-br/start or /pt-br/think4ever, before /start/pt-br), each also under the think4ever slug. LATAM's paid traffic
+  // lands there with LATAM campaigns.
+  const SHARED_START = /^\/(?:start\/(?:es|pt-br)|(?:es|pt-br)\/(?:start|think4ever))\/?$/i;
   // A LATAM launch_ campaign (the LATAM paid traffic): what keeps a visit LATAM on any /start page (landingKey below).
   const LAUNCH = /^launch[-_]/;
   const pathOf = (page) => String(page == null ? '' : page).trim().split('?')[0];
@@ -107,7 +110,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(es\/)?(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
       sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything' } },
     { key: 'global', name: 'Global launch', product: 'Think4Ever worldwide', icon: 'globe', start: '2026-12-11', launch: '2026-12-14', prefix: 'launch_global', utmLabel: 'launch_ outside LATAM',
-      utm: GLOBAL_LAUNCH, landing: START_PAGES, sharedLanding: SHARED_START, landingLabel: '/start and /{language}/start (on /es/start and Portuguese, visits without a LATAM campaign)',
+      utm: GLOBAL_LAUNCH, landing: START_PAGES, sharedLanding: SHARED_START, landingLabel: '/start, /{language}/start and /{language}/think4ever (on /es/start and Portuguese, visits without a LATAM campaign)',
       sources: { google_ads: 'google_ads_global', meta: 'meta_global', linkedin_ads: 'linkedin_ads_global', reddit_ads: 'reddit_ads_global' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);

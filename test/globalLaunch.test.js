@@ -71,6 +71,51 @@ test('the /{language}/start pages of HubSpot\'s language group (2026-12-11) foll
   }
 });
 
+// 2026-12-11, 2:30 p.m.: HubSpot's language group has 16 pages, and some languages lived for a while under the
+// think4ever slug (/pt-br/think4ever, /ar/think4ever).
+test('the 16 pages of HubSpot\'s language group and the /{language}/think4ever slug are the global landing', () => {
+  const GROUP = ['/start', '/es/start', '/es-es/start', '/pt-br/start', '/fr/start', '/de/start', '/it/start', '/nl-nl/start', '/sv/start',
+    '/ru/start', '/zh-cn/start', '/ja/start', '/ko/start', '/ar/start', '/el/start', '/hr/start'];
+  const SLUG = ['/ar/think4ever', '/pt-br/think4ever', '/fr/think4ever', '/zh-cn/think4ever', '/nl-nl/think4ever/', '/ar/think4ever?utm_source=x'];
+  const SHARED = new Set(['/es/start', '/pt-br/start', '/pt-br/think4ever']);
+  for (const p of [...GROUP, ...SLUG]) {
+    assert.equal(channels.landingKey(p), 'global', p);
+    assert.equal(channels.isCampaignLanding('global', p, ''), true, p);
+    assert.equal(channels.isOtherLanding(p, ''), true, p);
+    assert.equal(channels.landingKey(p, 'launch_global_en_202612'), 'global', p);
+    assert.equal(channels.landingKey(p, 'launch_meta_co_202612'), 'latam', `${p}: LATAM paid traffic stays LATAM`);
+    assert.equal(channels.isSharedLanding(p), SHARED.has(p), p);
+  }
+  // On the shared pages any LATAM campaign stays LATAM; elsewhere only a LATAM launch_ campaign does.
+  assert.equal(channels.landingKey('/pt-br/think4ever', 'developer_network_co_202611'), 'latam');
+  assert.equal(channels.landingKey('/ar/think4ever', 'developer_network_co_202611'), 'global');
+  // Not the landing: the bare slug, longer paths and other pages that start alike.
+  for (const p of ['/think4ever', '/ar/think4ever/blog', '/pt-br/think4ever-blog', '/es/think4ever-guide', '/abc/start', '/zh-cn/started']) {
+    assert.equal(channels.landingKey(p), 'latam', p);
+    assert.equal(channels.isCampaignLanding('global', p, ''), false, p);
+  }
+});
+
+// The organic links of the company accounts (2026-12-11): LATAM and Brazil carry their own launch_organic_ code and stay
+// LATAM on every page; launch_organic_glb_ is the global launch.
+test('launch_organic_latam and launch_organic_br are LATAM, launch_organic_glb is the global launch', () => {
+  for (const c of ['launch_organic_latam_202612', 'launch_organic_br_202612', 'Launch_Organic_LATAM_202612']) {
+    assert.equal(channels.campaignKey(c), 'latam', c);
+    assert.equal(channels.isOtherCampaign(c), false, c);
+    assert.notEqual(channels.classify({ source: 'linkedin', medium: 'social', campaign: c }), 'global', c);
+    for (const p of ['/es/start', '/pt-br/start', '/pt-br/think4ever', '/start', '/fr/start', '/ar/think4ever']) assert.equal(channels.landingKey(p, c), 'latam', `${p} ${c}`);
+  }
+  const glb = 'launch_organic_glb_202612';
+  assert.equal(channels.campaignKey(glb), 'global');
+  assert.equal(channels.isOtherCampaign(glb), true);
+  assert.equal(channels.classify({ source: 'linkedin', medium: 'social', campaign: glb }), 'global');
+  assert.equal(channels.classify({ source: 'instagram', medium: 'social', campaign: glb }), 'global');
+  for (const p of ['/es/start', '/pt-br/start', '/start', '/fr/start', '/ar/think4ever']) assert.equal(channels.landingKey(p, glb), 'global', p);
+  const rows = ['launch_organic_latam_202612', 'launch_organic_br_202612', glb]
+    .map((dim_value) => ({ source: 'linkedin_ads', metric: 'ad_spend', date: '2026-12-14', dim: 'campaign', dim_value, value: 1 }));
+  assert.deepEqual(separateCampaigns(rows).map((r) => r.source), ['linkedin_ads', 'linkedin_ads', 'linkedin_ads_global']);
+});
+
 test('/es/developer-network-co counts where /developer-network-co counted', () => {
   for (const p of ['/developer-network-co', '/es/developer-network-co']) {
     assert.equal(channels.landingKey(p, 'developer-network'), 'latam', p);
