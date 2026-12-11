@@ -588,7 +588,7 @@ async function autoSync() {
   }
   // After the connectors: new accounts to Meta (dry unless META_CAPI_TEST_CODE or META_CAPI_LIVE=1).
   if (metaCapi.configured()) {
-    try { const r = await runCapi(); console.log('capi', r.mode, 'eligible', r.eligible, 'sent', r.sent, 'received', r.events_received || 0, JSON.stringify(r.skipped)); }
+    try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
 }
@@ -617,4 +617,7 @@ async function autoSync() {
   }
   void autoSync();
   setInterval(autoSync, Math.max(1, Number(process.env.SYNC_EVERY_HOURS || 6)) * 3600e3);
+  // New accounts to Meta on their own timer too (CAPI_EVERY_MINUTES, default 30), so they arrive within
+  // about half an hour instead of in 6-hour batches. One run at a time; capi_sent prevents resends.
+  metaCapi.startSchedule({ runJob: () => runCapi() });
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });

@@ -24,7 +24,7 @@ const row = (over = {}) => ({
 });
 
 function withEnv(vars, fn) {
-  const keys = ['META_CAPI_TEST_CODE', 'META_CAPI_LIVE'];
+  const keys = ['META_CAPI_TEST_CODE', 'META_CAPI_LIVE', 'CAPI_EVERY_MINUTES', ...capi.REQUIRED];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, vars);
@@ -103,3 +103,142 @@ test('live mode records each account and never sends it twice; forceDry override
   assert.equal(preview.mode, 'dry');
   assert.equal(sent, 2);
 }));
+
+// 2026-12-11: fbc from the first fbclid, fbp only when captured, country from browser GeoIP, own 30-minute timer.
+const H = 3600;
+const fbRow = (over = {}) => row({ fbid: '', fburl: '', fbts: 0, fbinit: '', pinurl: '', firstts: 0, fbc_raw: '', fbp_raw: '', country: '', ...over });
+
+test('fbc: built from the first event that carried the fbclid, with that event time in ms', () => {
+  const created = ts(1);
+  const url = 'https://go.think4ever.com/latam?utm_source=fb&fbclid=IwAR1abc_-X&x=1';
+  const e = capi.buildEvent(fbRow({ ts: created, fburl: `${url} ${url}`, fbts: created - 2 * H, firstts: created - 3 * H }));
+  assert.equal(e.user_data.fbc, `fb.1.${(created - 2 * H) * 1000}.IwAR1abc_-X`);
+  const prop = capi.buildEvent(fbRow({ ts: created, fbid: 'IwPROP', fburl: 'https://go.think4ever.com/?fbclid=IwURL', fbts: created - H }));
+  assert.equal(prop.user_data.fbc, `fb.1.${(created - H) * 1000}.IwPROP`, 'the fbclid property of that event wins over the URL text');
+  // Unchanged: event_time is account_created, action_source website, the portal URL and reg_<id>.
+  assert.equal(e.event_time, created);
+  assert.equal(e.action_source, 'website');
+  assert.equal(e.event_source_url, 'https://portal.think4ever.com/');
+  assert.equal(e.event_id, 'reg_u1');
+});
+
+test('fbc: the person $initial_fbclid is the fallback, dated by the first event; no fbclid means no fbc', () => {
+  const created = ts(1);
+  const fromPerson = capi.buildEvent(fbRow({ ts: created, fbinit: 'IwINIT', firstts: created - 5 * H }));
+  assert.equal(fromPerson.user_data.fbc, `fb.1.${(created - 5 * H) * 1000}.IwINIT`);
+  const fromInitialUrl = capi.buildEvent(fbRow({ ts: created, pinurl: 'https://go.think4ever.com/latam?fbclid=IwPURL', firstts: created - H }));
+  assert.equal(fromInitialUrl.user_data.fbc, `fb.1.${(created - H) * 1000}.IwPURL`);
+  assert.equal(capi.buildEvent(fbRow({ ts: created, firstts: created - H })).user_data.fbc, undefined);
+  assert.equal(capi.buildEvent(fbRow({ ts: created, fbinit: 'IwNOTIME' })).user_data.fbc, undefined, 'no time, no fbc');
+});
+
+test('fbc: a click first seen after the account was created is not sent', () => {
+  const created = ts(1);
+  assert.equal(capi.buildEvent(fbRow({ ts: created, fbid: 'IwLATE', fbts: created + 2 * H })).user_data.fbc, undefined);
+  const skew = capi.buildEvent(fbRow({ ts: created, fbid: 'IwSKEW', fbts: created + 60 }));
+  assert.equal(skew.user_data.fbc, `fb.1.${created * 1000}.IwSKEW`, 'a minute of clock skew is kept, dated at the account');
+});
+
+test('fbc and fbp: a captured Meta cookie value is sent as is; nothing is made up', () => {
+  const created = ts(1);
+  const real = capi.buildEvent(fbRow({ ts: created, fbc_raw: 'fb.1.1765000000000.IwCOOKIE', fbp_raw: 'fb.1.1765000000000.1234567890', fbid: 'IwOTHER', fbts: created - H }));
+  assert.equal(real.user_data.fbc, 'fb.1.1765000000000.IwCOOKIE');
+  assert.equal(real.user_data.fbp, 'fb.1.1765000000000.1234567890');
+  const junk = capi.buildEvent(fbRow({ ts: created, fbc_raw: 'IwNOTACOOKIE', fbp_raw: 'abc' }));
+  assert.equal(junk.user_data.fbc, undefined);
+  assert.equal(junk.user_data.fbp, undefined);
+  assert.ok(!('fbp' in capi.buildEvent(row()).user_data), 'no fbp key when no page captured it');
+});
+
+test('country: hashed two-letter code in lower case from browser GeoIP; anything else is left out', () => {
+  assert.deepEqual(capi.buildEvent(fbRow({ country: 'CO' })).user_data.country, [sha('co')]);
+  assert.deepEqual(capi.buildEvent(fbRow({ country: ' mx ' })).user_data.country, [sha('mx')]);
+  for (const bad of ['', 'null', 'Colombia', 'COL', '1A']) assert.equal(capi.buildEvent(fbRow({ country: bad })).user_data.country, undefined, bad);
+  assert.ok(!JSON.stringify(capi.buildEvent(fbRow({ country: 'CO' }))).includes('"co"'), 'never in plain text');
+});
+
+test('query: country, user agent and IP come only from browser events; fbclid from URLs, the event property or the person', () => {
+  const sql = capi.ACCOUNTS_SQL;
+  const line = (alias) => sql.split('\n').find((l) => l.trim().endsWith(`AS ${alias},`));
+  for (const alias of ['ua', 'ip', 'country']) {
+    assert.match(line(alias), /\$raw_user_agent.*> 20 AND .*\$lib.*= 'web'/, `${alias} only from browser events`);
+    assert.ok(!/account_created/.test(line(alias)), `${alias} never from account_created`);
+  }
+  assert.match(line('country'), /\$geoip_country_code/);
+  for (const k of ['properties.$current_url', 'properties.$initial_current_url', 'properties.$set_once.$initial_current_url', 'properties.fbclid', 'person.properties.$initial_fbclid']) assert.ok(sql.includes(k), k);
+  assert.match(sql, /person_id IN \(SELECT person_id FROM events WHERE event = 'account_created' AND timestamp >= now\(\) - INTERVAL 7 DAY\)/);
+  assert.match(sql, /LIMIT 10000$/);
+});
+
+const LIVE_ENV = { META_CAPI_LIVE: '1', META_PIXEL_ID: '1', META_CAPI_TOKEN: 't', POSTHOG_HOST: 'https://posthog.invalid', POSTHOG_PROJECT_ID: '1', POSTHOG_API_KEY: 'k' };
+const quietLog = () => { const lines = []; return { lines, log: (...a) => lines.push(a.join(' ')), error: (...a) => lines.push(a.join(' ')) }; };
+const fakeInterval = () => { const calls = []; return { calls, fn: (f, ms) => { calls.push(ms); return { unref() {} }; } }; };
+
+test('schedule: every 30 minutes by default, CAPI_EVERY_MINUTES changes it (at least 5) and 0 turns it off', async () => {
+  await withEnv({}, () => {
+    assert.equal(capi.everyMinutes(), 30);
+    const iv = fakeInterval();
+    const s = capi.startSchedule({ runJob: async () => ({}), log: quietLog(), setIntervalFn: iv.fn });
+    assert.equal(s.minutes, 30);
+    assert.deepEqual(iv.calls, [30 * 60e3]);
+  });
+  await withEnv({ CAPI_EVERY_MINUTES: '15' }, () => assert.equal(capi.everyMinutes(), 15));
+  await withEnv({ CAPI_EVERY_MINUTES: '2' }, () => assert.equal(capi.everyMinutes(), 5));
+  await withEnv({ CAPI_EVERY_MINUTES: 'abc' }, () => assert.equal(capi.everyMinutes(), 30));
+  await withEnv({ CAPI_EVERY_MINUTES: '0' }, () => {
+    const iv = fakeInterval();
+    assert.equal(capi.startSchedule({ runJob: async () => ({}), log: quietLog(), setIntervalFn: iv.fn }), null);
+    assert.equal(iv.calls.length, 0);
+  });
+});
+
+test('schedule: a tick does nothing in dry mode or without the variables', async () => {
+  let runs = 0;
+  const runJob = async () => { runs++; return {}; };
+  const { META_CAPI_LIVE, ...dryEnv } = LIVE_ENV;
+  await withEnv(dryEnv, async () => {
+    const s = capi.startSchedule({ runJob, log: quietLog(), setIntervalFn: fakeInterval().fn });
+    assert.equal(await s.tick(), null, 'dry mode');
+  });
+  await withEnv({ META_CAPI_LIVE }, async () => {
+    const s = capi.startSchedule({ runJob, log: quietLog(), setIntervalFn: fakeInterval().fn });
+    assert.equal(await s.tick(), null, 'variables missing');
+  });
+  assert.equal(runs, 0);
+});
+
+test('schedule: live ticks send new accounts once, skip a run already going, and log counts only', async () => withEnv(LIVE_ENV, async () => {
+  const store = memStore();
+  let sent = 0;
+  const send = async (ev) => { sent += ev.length; return { events_received: ev.length }; };
+  let rows = [fbRow({ uid: 'a1', country: 'CO' })];
+  let running = false;
+  // Same guard as server.js runCapi: a second run while one is going answers 409.
+  const runJob = async () => {
+    if (running) throw Object.assign(new Error('Conversions API job already running'), { status: 409 });
+    running = true;
+    try { return await capi.run({ store, rows, send, now: NOW }); } finally { running = false; }
+  };
+  const log = quietLog();
+  const s = capi.startSchedule({ runJob, log, setIntervalFn: fakeInterval().fn });
+  const first = await s.tick();
+  assert.equal(first.sent, 1);
+  assert.equal(first.with_country, 1);
+  rows = [fbRow({ uid: 'a1', country: 'CO' }), fbRow({ uid: 'a2', email: 'b@example.org' })];
+  const [second, overlap] = await Promise.all([s.tick(), s.tick()]);
+  assert.equal(second.sent, 1, 'only the new account');
+  assert.deepEqual(second.skipped, { already_sent: 1 });
+  assert.equal(overlap, null, 'a tick while a run is going is skipped');
+  assert.equal(sent, 2);
+  assert.ok(log.lines.some((l) => l.includes('capi skipped')));
+  assert.ok(log.lines.some((l) => /^capi live eligible 1 sent 1 received 1 browser 1 country 1 fbc 0 fbp 0 /.test(l)), log.lines.join('\n'));
+  assert.ok(!log.lines.join('\n').toLowerCase().includes('example'), 'no emails in the log');
+}));
+
+test('server: the 30-minute timer starts with the automatic sync and goes through runCapi (one run at a time)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  const auto = src.indexOf("process.env.AUTO_SYNC === '0'");
+  const timer = src.indexOf('metaCapi.startSchedule({ runJob: () => runCapi() })');
+  assert.ok(auto > 0 && timer > auto, 'started only when the automatic sync is on');
+  assert.match(src, /if \(capiRunning\) throw/);
+});
