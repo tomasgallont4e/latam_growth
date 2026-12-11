@@ -348,10 +348,10 @@
     const onSite = onSiteFlags(visits, utmTotal, utm);
     // The Rocket.new landing (/rocket, /rocket/es, tests included) has its own funnel in the Rocket tab, so it is taken
     // out of the go-host sessions here (decided 2026-12-03). GA4 does not split it by country: a country view keeps it.
-    // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable, /anything) has its tab.
+    // Since 2026-12-08 only the LATAM scope takes them out: every campaign landing (/rocket, /lovable, /ready, /anything) has its tab.
     const rocketRows = all && latamOnly ? D.otherLandingRows(from, to) : null;
     const rocketSessions = rocketRows ? add(rocketRows.map((r) => r.sessions)) : 0;
-    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /anything)' : ''}`;
+    const landingSrc = `GA4 · go.think4ever.com${all && latamOnly ? ' without the campaign landings (/rocket, /lovable, /ready, /anything)' : ''}`;
     // All countries with the go-host UTM report: step 3 counts the same rows as step 2 and the origin list under it (the
     // Rocket landing taken out row by row, tests out), so the list adds up to the step. Decided 2026-12-07: the country
     // report minus the Rocket count of another GA4 report left 13 of the Dec 1–7 sessions unexplained (102 shown, 115
@@ -462,10 +462,15 @@
     const prevTo = U.addDays(w.from, -1), prevFrom = U.addDays(w.from, -days);
     const prevSteps = prevTo >= A.LAUNCH ? scopeSteps(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo, country, scope) : [];
     const D = A.D;
-    const spendOf = (k, a, b) => (D.has(k, 'ad_spend') ? D.sum(k, 'ad_spend', null, a, b) : null);
+    // Spend of the campaigns the funnel reads (2026-12-09): every campaign's rows for All campaigns (meta + meta_rocket +
+    // meta_lovable…), the platform's own rows for LATAM, the campaign's rows for one campaign. It read LATAM's rows only, so the
+    // assistant saw $28.79 against $421.97 for Dec 3 – Dec 9.
+    const spendKeys = (base) => (scope === 'latam' ? [base] : scope === 'all' ? [base, ...A.channels.CAMPAIGNS.map((c) => (c.sources || {})[base]).filter(Boolean)]
+      : [((A.channels.campaign(scope) || {}).sources || {})[base]].filter(Boolean));
+    const spendOf = (base, a, b) => { const ks = spendKeys(base).filter((k) => D.has(k, 'ad_spend')); return ks.length ? ks.reduce((t, k) => t + D.sum(k, 'ad_spend', null, a, b), 0) : null; };
     return {
       previous_window: prevSteps.length ? { window: U.win(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo), steps: prevSteps.map((x) => ({ step: x.name, value: x.n == null ? null : Number(x.n) })) } : null,
-      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
+      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads'], ['LinkedIn Ads', 'linkedin_ads'], ['Reddit Ads', 'reddit_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
       from: w.from, to: w.to, window: U.win(w.from, w.to),
       set_by: w.mode === 'range' ? 'From/To' : `Group by ${A.D.grainName()}`,
       country: all ? 'All countries' : country,
@@ -674,7 +679,7 @@
       const n = steps[i] && steps[i].rocketOut;
       if (n > 0) people.push(`${U.fmt(n)} ${n === 1 ? one : many}`);
     });
-    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable or from-anything in steps 4 to 7 (${people.join(', ')})` : '';
+    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, ready- or from-anything in steps 4 to 7 (${people.join(', ')})` : '';
     if (!landing && !who) return '';
     return `<p class="card-note">Rocket, Lovable and Anything.com have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The overall goal above still counts every account.</p>`;
   }
@@ -811,7 +816,7 @@
         { t: 'Spend per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
         { t: 'Projects', num: 1, f: (r) => num(r.projects) },
       ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
-        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, from-anything…) and its landing (/rocket, /lovable, /anything); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…) and its landing (/rocket, /lovable, /ready, /anything); LATAM is everything else. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
   }
   function render() {
     const U = A.ui, S = A.S;
@@ -826,7 +831,7 @@
       + (goals ? U.section('Goal per campaign', 'Accounts created by LATAM, Rocket, Lovable and Anything.com against each goal in Targets: the Month at the top, or the selected dates when they are typed or Group by is Quarterly or Yearly', goals) : '')
       + U.section('Campaigns', 'How each campaign is doing in the funnel window: LATAM, Rocket, Lovable and Anything.com.', campaignsCard(from, to))
       + U.section('Funnel', `${windowText(win)} Seven steps, from ad impression to project created, every campaign together. Pick a campaign or a country to read one alone.`, funnelCard(from, to))
-      + U.section('What matters', 'The assistant reads the funnel, channels and countries for these dates.', A.assistant.render())
+      + U.section('What matters', 'The assistant reviews each campaign and all of Think4Ever in the funnel window: what is working, what is not and what to do next.', A.assistant.render())
       + periodComparison()
       + U.section('Month progress', `Accounts created day by day in ${U.esc(U.monthName(S.goalMonth))} against the monthly goal`, trendCard());
   }

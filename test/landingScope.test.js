@@ -103,7 +103,7 @@ test('the Landing tab shows the same for LATAM only and sends Rocket campaigns t
   // 52 sessions: active (25×40 + 60×12) ÷ 52 = 33s, scroll 51%.
   assert.match(which, cells('launch_latam_202611', 52, '33s', '51%', '0%'));
   assert.doesNotMatch(which, /from-rocket-meta/);
-  assert.match(which, /Rocket \(from-rocket…\), Lovable \(from-lovable…\) and Anything\.com \(from-anything…\) campaigns are in their own campaign tabs: 900 sessions in these 72 hours/);
+  assert.match(which, /Rocket \(from-rocket…\), Lovable \(from-lovable… and ready-…\) and Anything\.com \(from-anything…\) campaigns are in their own campaign tabs: 900 sessions in these 72 hours/);
   assert.match(which, /LATAM visitors by app and origin/);
   assert.match(which, cells('Instagram app', 40, '25s', '45%', '0%'));
   assert.match(which, cells('Chrome on mobile', 12, '60s', '70%', '0%'));
@@ -126,6 +126,23 @@ test('sign-up attempts by origin count GA4 Google clicks and emails against the 
   const landing = A.views.landing.render();
   assert.match(landing, /LATAM sign-up attempts by origin/);
   assert.match(landing, cells('50', 2, 0, 0, A.ui.pct(2 / 50)));
+});
+
+test('sign-up attempts read every stored part of the GA4 steps and say from which day they are complete', () => {
+  const A = dashboard();
+  fixture(A);
+  // Move the Rocket Audience Network steps to a second part of the same window, as the connector now stores them.
+  const snaps = A.S.data.snapshots, first = snaps.find((x) => x.key === 'inapp_signup');
+  const moved = first.rows.filter((r) => r.source === 'an');
+  first.rows = first.rows.filter((r) => r.source !== 'an');
+  snaps.push({ source: 'ga4', key: 'inapp_signup_2', from: first.from, to: first.to, rows: moved });
+  const an = () => A.signupAttempts('rocket', FROM, TO).rows.find((r) => r.source === 'an');
+  deepEqual([an().google, an().email, an().done], [9, 3, 1]);
+  assert.equal(A.signupAttempts('rocket', FROM, TO).completeFrom, null, 'no coverage row: nothing to warn about');
+  snaps.push({ source: 'ga4', key: 'inapp_signup_coverage', from: first.from, to: first.to, rows: [{ rows: 5000, parts: 5, truncated: true, complete_from: '2026-12-03' }] });
+  assert.equal(A.signupAttempts('rocket', FROM, TO).completeFrom, '2026-12-03');
+  assert.match(rocketTabs(A), /the steps are complete from Dec 3, so pick dates from then/);
+  assert.equal(A.signupAttempts('rocket', '2026-12-04', TO).completeFrom, null, 'dates inside the complete days: no warning');
 });
 
 test('until GA4 sends the entry page and campaign, the attempts card waits instead of mixing Rocket and LATAM', () => {

@@ -28,6 +28,7 @@ const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
 const { separateRocket } = require('./lib/latamScope');
+const campaignMap = require('./lib/campaignMap');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -591,6 +592,11 @@ async function autoSync() {
     try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
+  // Last: which campaign each section read in the last 3 days (lib/campaignMap.js), names and sums only.
+  try {
+    const map = campaignMap.campaignMap({ metrics: await store.list('metric'), snapshots: await store.list('snapshot') });
+    for (const line of campaignMap.logLines(map)) console.log(line);
+  } catch (e) { console.warn('campaign map skipped:', e.message); }
 }
 
 (async () => {

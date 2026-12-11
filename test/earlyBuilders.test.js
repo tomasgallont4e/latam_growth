@@ -87,9 +87,11 @@ test('Early Builders: members, funnel, invitations and journey, with no emails i
 });
 
 test('Early Builders: a missing scope leaves its piece empty and says why, the rest still loads', async () => {
-  const { http, searchPaced } = fakeHubspot({ listScope: false, contentScope: false });
+  const { http, searchPaced, calls } = fakeHubspot({ listScope: false, contentScope: false });
   const snaps = await eb.collect({ H, http, searchPaced, pause, metrics, events, formEmails, from, to });
   const summary = snaps.find((s) => s.key === 'eb_summary').rows[0];
+  // The first 403 on a marketing email answers for every id: the other 31 are not asked (2026-12-09).
+  assert.equal(calls.filter((u) => u.includes('/marketing/v3/emails/')).length, 1);
   assert.equal(summary.coverage.members.available, true);
   assert.equal(summary.coverage.members.list, false);
   assert.match(summary.coverage.members.list_reason, /crm\.lists\.read/);
