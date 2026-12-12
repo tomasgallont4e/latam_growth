@@ -66,7 +66,7 @@
     const row = head && head.rows && head.rows[0];
     if (!row) return { ok: false, reason: 'Waiting for the next HubSpot sync to read the t4e_ plan and credit properties.' };
     if (row.available !== true) return { ok: false, reason: row.reason || 'HubSpot plan and credits did not load.' };
-    if (!row.contacts) return { ok: false, reason: `No external contact carries a t4e_ plan, subscription status or credit count yet${row.internal_excluded ? ` (${row.internal_excluded} internal excluded)` : ''}.` };
+    if (!row.contacts) return { ok: false, reason: `No external contact carries a t4e_ plan, subscription status or credit count yet${row.internal_excluded ? ` (${row.internal_excluded} internal or test excluded)` : ''}.` };
     return { ok: true, row, pulled: head.pulled_at || head._at || '' };
   }
   function plansSection(hp) {
@@ -94,7 +94,7 @@
       { t: 'Cancelled', num: 1, f: (x) => U.fmt(x.cancelled) },
     ], r.months.slice().reverse()) : U.empty('No subscription dates yet', 'No contact has t4e_subscription_started_at or t4e_subscription_cancelled_at.', 'calendar');
     const status = (r.by_status || []).map((x) => `${U.esc(x.status || 'no status')} ${U.fmt(x.contacts)}`).join(' · ');
-    const note = `<p class="card-note">Status as written by the platform: ${status}. Last HubSpot sync ${U.esc(U.stamp(hp.pulled))}${r.internal_excluded ? ` · ${U.fmt(r.internal_excluded)} internal contact${r.internal_excluded === 1 ? '' : 's'} excluded` : ''}${r.truncated ? ' · <b>Partial: 10,000 contact limit reached</b>' : ''}.</p>`;
+    const note = `<p class="card-note">Status as written by the platform: ${status}. Last HubSpot sync ${U.esc(U.stamp(hp.pulled))}${r.internal_excluded ? ` · ${U.fmt(r.internal_excluded)} internal or test contact${r.internal_excluded === 1 ? '' : 's'} excluded` : ''}${r.truncated ? ' · <b>Partial: 10,000 contact limit reached</b>' : ''}.</p>`;
     return U.section('Plans and credits', sub, `<div class="grid-2">${kpis.join('')}</div>`
       + `<div class="grid-2">${U.card({ title: 'By plan', body: plans + note })}${U.card({ title: 'Subscriptions by month', body: months })}</div>`);
   }
@@ -163,7 +163,7 @@
   function campaignScope(data) {
     const CH = A.channels, key = A.S.campaign || 'latam', c = CH.campaign(key) || CH.campaign('latam');
     const hasCampaign = !!(data.cov && data.cov.first_touch_campaign === true);
-    if (!hasCampaign) return { split: false, name: c.name, note: key === 'latam' ? 'Every portal account: this sync does not carry the first-touch campaign yet, so Rocket, Lovable and Anything.com accounts are included.' : `Waiting for the next PostHog sync to tell ${c.name} accounts apart; nothing is shown as ${c.name} yet.` };
+    if (!hasCampaign) return { split: false, name: c.name, note: key === 'latam' ? 'Every portal account: this sync does not carry the first-touch campaign yet, so Rocket, Lovable, Anything.com and Global launch accounts are included.' : `Waiting for the next PostHog sync to tell ${c.name} accounts apart; nothing is shown as ${c.name} yet.` };
     const byDay = (keep) => {
       const out = new Map();
       for (const r of A.D.M()) {
@@ -176,14 +176,26 @@
     };
     const accounts = data.accounts.filter((r) => CH.campaignKey(r.campaign) === key);
     let projects;
-    if (key === 'latam') {
+    if (data.cov.projects_by_campaign === true) projects = data.projects.filter((r) => r.campaign_key === key);
+    // A reading synced before 2026-12-11 has no campaign on its projects: LATAM is every project minus the other campaigns'.
+    else if (key === 'latam') {
       const other = byDay((k) => k !== 'latam');
       projects = data.projects.map((r) => (r.internal ? r : { ...r, projects: Math.max(0, (Number(r.projects) || 0) - (other.get(r.date) || 0)) }));
     } else projects = [...byDay((k) => k === key)].map(([date, n]) => ({ date, internal: false, projects: n }));
     const note = key === 'latam'
-      ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable and Anything.com accounts are in their own Product usage.'
-      : `${c.name} accounts: first-touch campaign starting ${c.prefix}. Projects are the PostHog projects of people with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
+      ? 'LATAM accounts: first-touch campaign of no other campaign (untagged included). Rocket, Lovable, Anything.com and Global launch accounts are in their own Product usage.'
+      : `${c.name} accounts: first-touch campaign starting ${c.utmLabel || c.prefix}. Projects are those of the accounts with that campaign (from Nov 6, when first-touch UTMs reach PostHog).`;
     return { split: true, name: c.name, accounts, projects, note };
+  }
+  // One number for accounts (2026-12-11): the campaign's accounts as Overview counts them in Cumulative since launch
+  // (step 5 of its funnel, through the last synced day, today included). The rest of this page reads portal accounts and
+  // closes yesterday, so with hundreds of sign-ups a day the two used to look like different counts. null = not synced.
+  function overviewAccounts(key) {
+    if (!A.campaignFunnel) return null;
+    const g = A.D.goalAccounts(A.ui.today().slice(0, 7));
+    if (g.status !== 'loaded' || g.cumulative == null) return null;
+    const step = A.campaignFunnel(key, A.LAUNCH, g.to)[4];
+    return step && step.n != null && !(key === 'latam' && step.rocketOut == null) ? { n: step.n, to: g.to } : null;
   }
   function render() {
     const U = A.ui, P = A.productUsage;
@@ -198,10 +210,11 @@
         + plansSection(hp)
         + U.section('Waiting on Product', 'Shown as no data, never as zero.', `<div class="grid-2">${later(null, cutoffWanted, hp.ok).join('')}</div>`);
     }
-    const cutoff = data.head.to && data.head.to < cutoffWanted ? data.head.to : cutoffWanted;
+    // When the latest sync failed, the server keeps the last good reading (cov.stale): its last complete day is the cut.
+    const goodAt = data.cov.stale === true ? data.cov.last_good_pulled_at : null;
+    const cutoff = [cutoffWanted, data.head.to, goodAt && P.bogotaYesterday(new Date(goodAt))].filter(Boolean).sort()[0];
     // One campaign at a time (2026-12-08): the accounts whose first-touch campaign is the section's (LATAM = no other
-    // campaign). Projects per day carry no account, so a campaign's projects are its PostHog ph_projects_utm rows, and
-    // LATAM keeps every project minus those of the other campaigns.
+    // campaign), and the projects of those accounts.
     const scope = campaignScope(data);
     if (scope.split) data = { ...data, accounts: scope.accounts, projects: scope.projects };
     const s = P.summarize({ accounts: data.accounts, projectDays: data.projects, from, cutoff });
@@ -211,17 +224,19 @@
     const matureAccounts = mature.reduce((n, c) => n + c.accounts, 0);
     const matureActivated = mature.reduce((n, c) => n + c.activated_7d, 0);
     const activation = matureAccounts ? `${U.pct(matureActivated / matureAccounts, 0)}` : null;
-    const projects = sum('projects_created');
+    const projects = sum('projects_created'), created = sum('accounts_created');
+    const all = scope.split ? overviewAccounts(A.S.campaign || 'latam') : null;
     // Days before the first product event are absent, not zero: the events went live on Oct 29.
     const firstData = [...data.accounts.flatMap((r) => [r.created, r.first_project, ...(r.signin_days || [])]), ...data.projects.map((r) => r.date)]
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))).sort()[0] || null;
-    const header = `<div class="card exec-header"><span class="text-muted">Data through ${U.esc(U.dshort(cutoff))} · America/Bogota · last sync ${U.esc(U.stamp(data.head.pulled_at || data.head._at || ''))} · ${U.fmt(s.internalAccounts)} internal or test account${s.internalAccounts === 1 ? '' : 's'} excluded (${U.esc((data.cov.internal_patterns || ['think4ever', 'moadbus', 't4e']).join(', '))})${data.cov.truncated ? ' · <b>Partial: query row limit reached</b>' : ''}</span></div>`;
+    const header = `<div class="card exec-header"><span class="text-muted">Data through ${U.esc(U.dshort(cutoff))} · America/Bogota · ${goodAt ? `<b>the latest sync failed; showing the last good one, ${U.esc(U.stamp(goodAt))}</b>` : `last sync ${U.esc(U.stamp(data.head.pulled_at || data.head._at || ''))}`} · ${U.fmt(s.internalAccounts)} internal or test account${s.internalAccounts === 1 ? '' : 's'} excluded (${U.esc((data.cov.internal_patterns || ['think4ever', 'moadbus', 't4e']).join(', '))})${data.cov.truncated ? ' · <b>Partial: query row limit reached</b>' : ''}</span></div>`;
     const kpis = [
       kpi('Active users (7 days)', last.active_7d, `Unique accounts with signed_in from ${U.dshort(P.addDays(cutoff, -6))} to ${U.dshort(cutoff)}. Login only; meaningful product activity is not defined yet.`),
       kpi('7-day activation', activation, matureAccounts ? `${matureActivated} of ${matureAccounts} mature accounts created a first project within 7 days. Not the 14-day campaign activation.` : 'No account has completed its 7-day window yet. Not the 14-day campaign activation.'),
       kpi('Accounts with a project', last.accounts_with_project, 'Unique accounts with at least one project_created since launch.'),
-      kpi('Projects created', projects, `Distinct project_id since ${U.dshort(from)}. Includes accounts created before account_created existed.`),
-      kpi('Accounts created', sum('accounts_created'), 'Unique accounts with account_created (event live since Oct 29; backfilled rows keep their original date).'),
+      kpi('Projects created', projects, `Unique projects per account since ${U.dshort(from)}. Includes accounts created before account_created existed.`),
+      all ? kpi('Accounts created', all.n, `${U.dshort(from)} to ${U.dshort(all.to)}, the same number as Overview (Cumulative since launch, ${scope.name}). The rest of this page closes on ${U.dshort(cutoff)} and uses the ${U.fmt(created)} accounts created by then.`)
+        : kpi('Accounts created', created, `Unique accounts with account_created through ${U.dshort(cutoff)} (event live since Oct 29; backfilled rows keep their original date).`),
       kpi('Avg projects per active user', last.active_7d ? (projects && s.daily.length ? (s.daily.slice(-7).reduce((n, r) => n + r.projects_created, 0) / last.active_7d).toFixed(2) : '0.00') : null, 'Distinct projects in the last 7 days ÷ active users in the same 7 days.'),
     ];
     const trend = U.table([
@@ -238,7 +253,7 @@
       { t: '7-day activation', num: 1, f: (c) => (c.open ? '–' : U.pct(c.activated_7d / c.accounts, 0)) },
     ], s.cohorts.slice().reverse()) : U.empty('No cohorts yet', 'No external account_created in this period.', 'users');
     const note = '<p class="card-note">Unique accounts are keyed by portal_user_id inside PostHog; no identifier is stored here. Open cohort = created less than 7 days before the cut, so it can still activate. Small cohorts move the rate a lot; read it with its n.</p>';
-    const scopeNote = `<p class="card-note">${U.esc(scope.note)}</p>`;
+    const scopeNote = `<p class="card-note">${U.esc(scope.note)} This page closes on ${U.esc(U.dshort(cutoff))}, the last complete day in Bogotá; Overview and the campaign tables also count today.</p>`;
     return U.section(`Product usage · ${scope.name}`, 'PostHog · unique portal accounts and distinct projects · separate from the acquisition funnel', header + scopeNote + `<div class="grid-3">${kpis.join('')}</div>`)
       + paidSection(data, cutoff, hp)
       + plansSection(hp)

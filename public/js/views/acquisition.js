@@ -99,7 +99,7 @@
         U.kpi({ label: 'Spend per paid account', source: 'Ads · PostHog', awaiting: 'PostHog' }),
       ]));
     }
-    // LATAM only (2026-12-08): the accounts whose first-touch campaign is Rocket, Lovable or Anything.com are in their own sections.
+    // LATAM only (2026-12-08): the accounts whose first-touch campaign is Rocket, Lovable, Anything.com or Global launch are in their own sections.
     const otherUtm = (r) => r.dim === 'utm' && A.channels.isOtherCampaign(String(r.dim_value || '').split('|')[2]);
     const latamAccounts = (from, to) => D.sum('posthog', 'ph_accounts', external, from, to) - D.sum('posthog', 'ph_accounts_utm', otherUtm, from, to);
     const total = latamAccounts(S.from, S.to);
@@ -227,13 +227,13 @@
     const rs = attrOk ? D.paidStats(ROCKET, aFrom, aTo) : null;
     const googleOn = D.has('google_ads', 'ad_spend') || D.has(ROCKET, 'ad_spend');
     const zeroIfOn = (v) => (v == null && googleOn ? 0 : v);
-    // Since 2026-12-08 Rocket, Lovable and Anything.com have their own sections, so LATAM Acquisition no longer lists them.
+    // Since 2026-12-08 Rocket, Lovable, Anything.com and Global launch have their own sections, so LATAM Acquisition no longer lists them.
     const showRocket = false && rs && aTo >= ROCKET_FROM;
     if (showRocket) {
       const gColor = (C.PLATFORMS.find((p) => p.key === 'google_ads') || {}).color || 'transparent';
       funnelRows.push({ key: ROCKET, name: 'Rocket · Google Search (outside LATAM)', color: gColor, spend: zeroIfOn(rs.spend), impressions: zeroIfOn(rs.impressions), clicks: zeroIfOn(rs.clicks), sessions: rs.sessions, forms: null, accounts: rocketAccounts, verified: rocketVerified });
     }
-    const rocketNote = showRocket ? ' Rocket · Google Search: the Rocket.new campaigns on the same Google Ads account (campaign starting from-rocket, google / cpc), which run worldwide. They are shown apart, not added to All paid or to LATAM spend, and the Google Ads row leaves out their sessions and accounts. Google Ads reports with a few hours of delay and syncs every 6 hours.' : attrOk ? ' Rocket, Lovable and Anything.com campaigns (from-rocket…, from-lovable…, from-anything…) run on the same ad accounts and are left out of every row here: they have their own sections in the menu.' : '';
+    const rocketNote = showRocket ? ' Rocket · Google Search: the Rocket.new campaigns on the same Google Ads account (campaign starting from-rocket, google / cpc), which run worldwide. They are shown apart, not added to All paid or to LATAM spend, and the Google Ads row leaves out their sessions and accounts. Google Ads reports with a few hours of delay and syncs every 6 hours.' : attrOk ? ' Rocket, Lovable, Anything.com and Global launch campaigns (from-rocket…, from-lovable…, ready-…, from-anything…) run on the same ad accounts and are left out of every row here: they have their own sections in the menu.' : '';
     const n = (v) => (v == null ? '<span class="text-muted">–</span>' : U.fmt(v));
     const rate = (a, b, digits) => (a == null || !b ? '–' : U.pct(a / b, digits));
     const T = C.STEP_TARGETS;
@@ -355,10 +355,10 @@
     // and whether its campaign counts in the Rocket channel (from-rocket…). Accounts cannot be split by entry page: the
     // sign-up keeps the UTM, not the page. Added 2026-12-03 (Research).
     const CH = A.channels;
-    const isRocketPage = (p) => /^\/rocket(\/es)?\/?$/i.test(D.path(p));
+    const isRocketPage = (p) => CH.isRocketLanding(D.path(p));
     const landingRows = D.utmRows().filter((r) => isRocketPage(r.landing_page) && !(S.exInt && CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign })));
     const landingSum = (rows) => rows.reduce((s, r) => s + (Number(r.sessions) || 0), 0);
-    const lTotal = landingSum(landingRows), lEs = landingSum(landingRows.filter((r) => /\/es\/?$/i.test(D.path(r.landing_page))));
+    const lTotal = landingSum(landingRows), lEs = landingSum(landingRows.filter((r) => CH.isEsPage(D.path(r.landing_page))));
     const lRows = D.group(landingRows, (r) => [r.source, r.medium, r.campaign].join('\u0001'), ['sessions', 'engaged_sessions', 'key_events'])
       .map((r) => { const [source, medium, campaign] = r.key.split('\u0001'); return { ...r, source, medium, campaign, rocket: CH.isRocketCampaign(campaign) }; })
       .sort((a, b) => (b.rocket - a.rocket) || (b.sessions - a.sessions));

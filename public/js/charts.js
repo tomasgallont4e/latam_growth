@@ -219,7 +219,7 @@
   };
 
   // Fixed country colors for the stacked sign-up columns. Same order as the goal plan, largest market first.
-  C.COUNTRY_COLORS = ['#6366f1', '#0891b2', '#059669', '#d97706', '#e11d48', '#7c3aed', '#ea580c', '#0284c7', '#65a30d', '#db2777', '#4f46e5'];
+  C.COUNTRY_COLORS = ['#1d63e0', '#fb7a1d', '#3ba3b8', '#3fb68b', '#d9a441', '#7c93c9', '#c2570c', '#5b8def', '#8b95a7', '#a3b5d9', '#5b6372'];
   // Running total of a day map. The total starts again at 0 on the first day of each calendar month.
   C.runningByMonth = (dates, byDay) => {
     let run = 0, month = '';

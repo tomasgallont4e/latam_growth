@@ -7,7 +7,7 @@
   <title>Overview · Growth</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=JetBrains+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/review.css">
@@ -19,8 +19,9 @@
       <div class="logo-row"><span class="logo-mark"><i class="fa-solid fa-chart-line"></i></span><span class="logo-name">Think4Ever <span>Growth</span></span></div>
       <div class="nav-section-label">Dashboards</div>
       <button class="nav-item active" data-page="overview"><i class="fa-solid fa-table-cells"></i>Overview</button>
+      <button class="nav-item" data-page="global"><i class="fa-solid fa-map-location-dot"></i>Global view</button>
       <div class="nav-section-label">Campaigns</div>
-      <!-- One folding group per campaign (LATAM, Rocket, Lovable), drawn by js/router.js from js/channels.js CAMPAIGNS. -->
+      <!-- One folding group per campaign (LATAM, Rocket, Lovable, Anything.com, Global launch), drawn by js/router.js from js/channels.js CAMPAIGNS. -->
       <div id="nav-campaigns"></div>
       <div class="nav-section-label">Programs</div>
       <!-- Developer Program (2026-12-08, called Early Builders until the same day): the Developer Network program, brought in from its own dashboard. js/views/earlyBuilders.js. -->
@@ -86,6 +87,7 @@
   <script src="js/paid.js"></script>
   <script src="js/clickSplit.js"></script>
   <script src="js/channels.js"></script>
+  <script src="js/launch.js"></script>
   <script src="js/measurement.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/charts.js"></script>
@@ -107,6 +109,7 @@
   <script src="js/views/targets.js"></script>
   <script src="js/views/campaign.js"></script>
   <script src="js/views/campaignGeo.js"></script>
+  <script src="js/views/globalView.js"></script>
   <script src="js/views/earlyBuilders.js"></script>
   <script src="js/views/ads.js"></script>
   <script src="js/views/sources.js"></script>

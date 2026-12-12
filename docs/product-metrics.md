@@ -1,14 +1,20 @@
 
 # Product usage metrics (phase 2)
 
-View: **Product usage** (sidebar → Dashboards). Data: `GET api/product/metrics?cutoff=YYYY-MM-DD`
-(`lib/productMetrics.js`), a read-only PostHog reader approved as an exception to memory #111,
-same pattern as the GA4 range endpoint (#143). It reuses `POSTHOG_HOST`, `POSTHOG_PROJECT_ID` and
-`POSTHOG_API_KEY`, caches each cutoff in memory for 30 minutes, runs at most 2 loads at once and
-never writes to the database. `lib/connectors.js` and the PostHog sync are unchanged.
+View: **Product usage**, one per campaign. Data: the `product_usage` and `product_projects` rows of the
+PostHog sync (`lib/connectors.js`). When a sync cannot read them, the last good reading stays on screen,
+marked as such and cut at its last complete day.
+
+The Executive and the CEO brief read `GET api/product/metrics?cutoff=YYYY-MM-DD` (`lib/productMetrics.js`),
+a read-only PostHog reader approved as an exception to memory #111, same pattern as the GA4 range endpoint
+(#143). It reuses `POSTHOG_HOST`, `POSTHOG_PROJECT_ID` and `POSTHOG_API_KEY`, caches each cutoff in memory
+for 30 minutes, runs at most 2 loads at once and never writes to the database. Both follow the rules below.
 
 - Cutoff: yesterday, calendar days in America/Bogota. Window: `LAUNCH_DATE` through the cutoff.
-- Internal and test accounts: `lib/internal.js` patterns, always excluded. `qa_probe` events excluded.
+- Internal accounts: `lib/internal.js` patterns plus its list of team accounts on other domains (compared by
+  whole email), always excluded. `qa_probe` events excluded.
+- Test sign-ups (2026-12-11): people whose first-touch UTM is a test (`public/js/channels.js` `isTest`) are
+  excluded too, in PostHog and in the HubSpot plans and credits.
 - No person id or email leaves PostHog; the browser receives per-account rows without identifiers.
 - Each request first checks which events exist. A metric whose event has not arrived shows
   **Waiting for event · name**, never zero, and turns on by itself once Product sends the event.
@@ -18,10 +24,10 @@ never writes to the database. `lib/connectors.js` and the PostHog sync are uncha
 | Metric | Definition | Status |
 |---|---|---|
 | Active users (7 days) | Unique external accounts with `signed_in` in the 7 days ending on the cutoff | Provisional: active = signed in |
-| Accounts created | First `$identify` per person since launch (people created on or after launch) | Same rule as Overview / Executive |
+| Accounts created | First `account_created` or `$identify` per person created since launch, through the last synced day: the Overview rule, also on the Product usage card since 2026-12-11. Executive and CEO brief use the same rule through the cutoff. Cohorts, daily trend and paid conversion in Product usage count `account_created` per portal account through the cutoff | The card says how many accounts the rest of the page uses |
 | Accounts with a project | Unique accounts with at least one `project_created` since launch | Needs event |
-| Projects created | Distinct `properties.project_id` (event uuid when missing) | Needs event |
-| Avg projects per active user | Distinct projects in the last 7 days ÷ active users (7 days) | Needs event |
+| Projects created | One per portal account + `project_id`, on the day of its first `project_created`. `project_id` alone repeats across accounts, so until 2026-12-11 it came out low | Same projects as step 7 of the funnels |
+| Avg projects per active user | Projects created in the last 7 days ÷ active users (7 days) | Needs event |
 | 7-day activation | First project on day 0–6 after account creation, mature cohorts only | Needs event |
 | Credits consumed | Sum of `properties.amount` (`POSTHOG_CREDITS_PROPERTY`) on `credits_consumed` | Needs event |
 | Time to first credit use | Median days from account creation to first `credits_consumed` | Needs event |

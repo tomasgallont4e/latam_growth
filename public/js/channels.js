@@ -28,7 +28,10 @@
   const PROGRAM_CAMPAIGN = 'early_builders_co_202611';
   // an, msg and th: Meta's {{site_source_name}} for Audience Network, Messenger and Threads (added 2026-12-07; the
   // accounts of the Rocket Meta campaign that arrived through Audience Network were showing under Other).
-  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads']);
+  // '{{site_source_name}}': Meta's macro left unreplaced (12 launch_meta_co_202612 visits on 2026-12-10).
+  // whatsapp and wa: Meta ads on WhatsApp (global launch, 2026-12-11). The macro has no WhatsApp value, so links shared in a
+  // WhatsApp chat carry utm_source=whatsapp by hand; with a paid medium only a Meta ad can bring them.
+  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads', 'whatsapp', 'wa', '{{site_source_name}}']);
   const META_MEDIUMS = new Set(['paid_social', 'paid-social', 'paid', 'cpc', 'ppc']);
 // Every Rocket campaign (one per language or network): from-rocket, from-rocket-search-en, from_rocket_search_es…
 const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
@@ -41,9 +44,76 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // 2026-12-08) is the campaign that brings anything.com users over to Think4Ever, built like Lovable: same ad accounts,
   // start assumed the same day. It also takes from-createanything and /createanything (Anything's former name).
   // Reddit Ads (reddit_ads) added 2026-12-08 with from-rocket-reddit.
+  // Lovable also takes the Production-Readiness Report (campaign 2, for Lovable and Emergent builders, added 2026-12-09):
+  // Research's landing go.think4ever.com/ready and its checklist /ready/checklist, with every link tagged ready-lovable,
+  // ready-emergent, ready-rocket, ready-checklist or ready-report (exact, - or _) from any source and medium (reddit /
+  // post, email / organizer, x / reply…). It launches with Anything.com on 2026-12-10, with no paid media. from-lovable
+  // and /lovable stay for the links Special Services set up in HubSpot. utmLabel = how the tabs name a campaign's UTM
+  // rule when it is more than its prefix (prefix stays the name of its LinkedIn boosts: from-lovable-boost · …).
+  // The global launch (2026-12-11, launch checklist 7.1): a launch_ campaign of a market outside LATAM is its own campaign,
+  // so its sign-ups, projects and spend no longer read as LATAM, and the /start pages outside LATAM are its landing. Paid
+  // campaigns follow the LATAM names, launch_<network>_<code>_202612 (launch_search_de_202612, launch_meta_co_202612). Every
+  // name of the launch is in public/js/launch.js and fits the 29 characters lib/connectors.js accountUtmKey keeps.
+  // Region rule since 2026-12-11, 5:00 p.m. (the rule of Special Services' HubSpot lists proposal for the /start group): the
+  // region comes first from the country or group code in utm_campaign. "ar" is Argentina (LATAM) and Arabic is "arabic";
+  // "es" as a country is Spain and "pt" is Portugal (both Global); "br" is Brazil (LATAM). A code that joins a language
+  // and a country (esar = Spanish for Argentina, eses = Spain, ptbr = Brazil) goes by its country, so
+  // launch_global_esar_202612 (the Argentina page, /start/es-ar) is LATAM. Any LATAM code wins: launch_global_esar is LATAM
+  // although it says global. A 2-letter code outside LATAM (us, de, fr, jp, in, eg, gb…) and glb (the global group) are
+  // Global. A launch_ campaign with no code (launch_welcome_202612, the welcome email, which reaches sign-ups of every
+  // country) follows its page when the page decides (visitKey: /fr/start is Global, /es/start LATAM), and is Global when
+  // no page decides or none is known (ad spend, accounts by first-touch campaign). Since 2026-12-11, 5:10 p.m.
+  // The /start pages also send a name of their own when the visit brings no UTM (landing-{region}-v1-{language}:
+  // landing-global-v1-en, landing-latam-v1-es, landing-es-v1-es, landing-br-v1-pt, landing-it-v1-it), read the same way
+  // by its region; landing-v1-es (the old /latam page) carries none.
+  const LATAM_MARKETS = new Set(('latam latinoamerica mx mexico co colombia ar argentina pe peru cl chile ec ecuador uy uruguay py paraguay bo bolivia '
+    + 've venezuela br brasil brazil do dominicana cr costarica pa panama gt guatemala hn honduras sv elsalvador ni nicaragua cu cuba pr puertorico '
+    + 'otros andina andino pacifico rioplata caribe centroamerica 419').split(' '));
+  const GLOBAL_WORDS = new Set('global glb spain espana portugal french german italian arabic japanese english india'.split(' '));
+  // Short words of a name that are a network, not a country (ig, fb…).
+  const NOT_CODES = new Set('ig fb yt tt li tw rd gg'.split(' '));
+  const words = (campaign) => norm(campaign).split(/[^a-z0-9]+/).filter(Boolean);
+  function codeRegion(x) {
+    if (LATAM_MARKETS.has(x)) return 'latam';
+    if (GLOBAL_WORDS.has(x)) return 'global';
+    const pair = /^(es|pt|en)([a-z]{2})$/.exec(x);
+    if (pair) return LATAM_MARKETS.has(pair[2]) ? 'latam' : 'global';
+    return /^[a-z]{2}$/.test(x) && !NOT_CODES.has(x) ? 'global' : '';
+  }
+  // 'latam', 'global' or '' (no launch_ or landing- name, or no code in it).
+  function campaignRegion(campaign) {
+    const w = words(campaign);
+    const codes = w[0] === 'launch' ? w.slice(1) : w[0] === 'landing' && w[1] && !/^v\d+$/.test(w[1]) ? [w[1]] : [];
+    const found = codes.map(codeRegion);
+    return found.includes('latam') ? 'latam' : found.includes('global') ? 'global' : '';
+  }
+  function isGlobalLaunch(campaign) { return campaignRegion(campaign) === 'global' || isCodelessLaunch(campaign); }
+  function isCodelessLaunch(campaign) { return words(campaign)[0] === 'launch' && !campaignRegion(campaign); }
+  // The /start pages (HubSpot's language group since 2026-12-11: /start in English, /{language}[-{region}]/start, and
+  // /{language}/think4ever, the slug Portuguese and Arabic had for a while; before that /start/{language}). With no UTM
+  // and no code, the page decides: Spanish for Latin America and Portuguese for Brazil are LATAM's pages (/es/start,
+  // /es/think4ever, /pt-br/start, /pt-br/think4ever; /start/es, /start/pt-br and /start/es-ar before), as is any page whose
+  // region is a LATAM country (es-ar, es-mx, es-419…). /start and every other language are Global (/es-es/start,
+  // /pt-pt/start, /fr/start, /ar/start, /zh-cn/start…).
+  const LANG_TAG = '[a-z]{2}(?:-[a-z0-9]{2,4})?';
+  const START_PAGES = new RegExp(`^/(?:start(?:/(${LANG_TAG}))?|(${LANG_TAG})/(?:start|think4ever))/?$`, 'i');
+  function startPageRegion(path) {
+    const m = START_PAGES.exec(path);
+    if (!m) return '';
+    const [lang, region] = String(m[1] || m[2] || '').toLowerCase().split('-');
+    if (!lang) return 'global';
+    if (region) return LATAM_MARKETS.has(region) ? 'latam' : 'global';
+    return lang === 'es' ? 'latam' : 'global';
+  }
+  // The landing language a global campaign names, or '' (launch_meta_de_202612 is de, launch_meta_glb_202612 is en).
+  const LAUNCH_LANGUAGES = ['en', 'es', 'pt', 'fr', 'de', 'ar', 'ja'], LANGUAGE_TAGS = { jp: 'ja', in: 'en', glb: 'en', arabic: 'ar' };
+  function campaignLanguage(campaign) {
+    if (!isGlobalLaunch(campaign)) return '';
+    return words(campaign).slice(1).map((x) => LANGUAGE_TAGS[x] || (/^(es|pt|en)[a-z]{2}$/.test(x) ? x.slice(0, 2) : x)).find((x) => LAUNCH_LANGUAGES.includes(x)) || '';
+  }
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
-    { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
+    { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/(es\/)?rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
       sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket' },
       // Pieces set up before they get traffic (2026-12-08, the Reddit ads the team sent): Results by piece lists them at 0
       // until a visit or an account carries their UTMs.
@@ -51,11 +121,16 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
         { content: 'image-en-continue', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
         { content: 'image-en-switch', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
       ] },
-    { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utm: /^from[-_]lovable([-_]|$)/, landing: /^\/lovable(\/es)?\/?$/i, landingLabel: '/lovable and /lovable/es',
+    { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utmLabel: 'ready- or from-lovable',
+      utm: /^(from[-_]lovable([-_]|$)|ready[-_](lovable|emergent|rocket|checklist|report)$)/,
+      landing: /^\/(es\/)?(ready(\/checklist)?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist and /lovable',
       sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' } },
     { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
-      utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
+      utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(es\/)?(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
       sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything' } },
+    { key: 'global', name: 'Global launch', product: 'Think4Ever global launch', icon: 'globe', start: '2026-12-11', prefix: 'launch_global', utmLabel: 'launch_ outside LATAM',
+      utm: { test: isGlobalLaunch }, landing: START_PAGES, landingLabel: '/start and /{language}/start outside LATAM (/fr/start, /es-es/start…)', sharedLanding: true,
+      sources: { google_ads: 'google_ads_global', meta: 'meta_global', linkedin_ads: 'linkedin_ads_global', reddit_ads: 'reddit_ads_global' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
@@ -67,9 +142,10 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
     { key: 'rocket', label: 'Rocket · from-rocket', rule: 'any source / medium with a campaign starting from-rocket (from-rocket, from-rocket-search-en, from-rocket-search-es, from_rocket…) · Rocket.new users: Google Search ads, Reddit ads (from-rocket-reddit), the /rocket landing, G2', group: 'general', platform: 'Google Ads' },
-    { key: 'lovable', label: 'Lovable · from-lovable', rule: 'any source / medium with a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…) · Lovable users: ads and the /lovable landing', group: 'general' },
+    { key: 'lovable', label: 'Lovable · ready- and from-lovable', rule: 'any source / medium with campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report (the Production-Readiness Report for Lovable and Emergent builders, the /ready landing, no paid media), or a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…, the /lovable landing)', group: 'general' },
     { key: 'anything', label: 'Anything.com · from-anything', rule: 'any source / medium with a campaign starting from-anything (from-anything, from-anything-search-en, from_anything, from-createanything…) · anything.com users moving to Think4Ever: ads and the /anything landing', group: 'general' },
-    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable or Anything.com', group: 'general' },
+    { key: 'global', label: 'Global launch · launch_ outside LATAM', rule: 'any source / medium with a launch_ campaign whose country or group code is outside LATAM, or with no code when the page does not make it LATAM (launch_meta_glb_202612, launch_search_arabic_202612, launch_meta_spain_202612…; ar is Argentina and stays LATAM) · the global launch: ads outside LATAM and the /start pages outside LATAM', group: 'general' },
+    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable, Anything.com or the global launch', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
   ];
@@ -104,20 +180,49 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
 
   // Rocket.new campaigns run worldwide, outside the LATAM program (also used by lib/latamScope.js on the server).
   function isRocketCampaign(campaign) { return ROCKET_CAMPAIGN.test(norm(campaign)); }
-  // The Rocket.new landing, go.think4ever.com/rocket and /rocket/es (GA4 entry page, query string ignored). Its sessions
-  // are the Rocket tab's landing and stay out of the LATAM landing in Overview's funnel (decided 2026-12-03).
-  function isRocketLanding(page) { return /^\/rocket(\/es)?\/?$/i.test(String(page == null ? '' : page).trim().split('?')[0]); }
+  const pathOf = (page) => String(page == null ? '' : page).trim().split('?')[0];
+  // The Rocket.new landing, go.think4ever.com/rocket and /rocket/es, also /es/rocket (HubSpot's language prefix, 2026-12-11;
+  // GA4 entry page, query string ignored). Its sessions are the Rocket tab's landing and stay out of the LATAM landing in
+  // Overview's funnel (decided 2026-12-03).
+  function isRocketLanding(page) { return CAMPAIGNS.find((c) => c.key === 'rocket').landing.test(pathOf(page)); }
+  // A Spanish page by its path: the /es version of a landing (/rocket/es) or a page under HubSpot's /es/ prefix (/es/rocket,
+  // /es/start, /es/developer-network-co). The landing cards' "/es" count reads it.
+  function isEsPage(page) { return /^\/es\/|\/es\/?$/i.test(pathOf(page)); }
   // The campaign a UTM campaign belongs to ('rocket', 'lovable'…), or 'latam' when no other campaign claims it.
   function campaignKey(campaign) { const c = norm(campaign); const hit = c && OWNED.find((x) => x.utm.test(c)); return hit ? hit.key : 'latam'; }
-  // The campaign whose landing a GA4 entry page is, or 'latam'.
-  function landingKey(page) { const p = String(page == null ? '' : page).trim().split('?')[0]; const hit = OWNED.find((x) => x.landing.test(p)); return hit ? hit.key : 'latam'; }
+  // The campaign whose landing a GA4 entry page is, or 'latam'. The /start pages are shared with LATAM (sharedLanding): the
+  // region code of the visit's campaign decides first (launch_meta_co_202612 on /fr/start is LATAM, launch_meta_spain_202612
+  // on /es/start is Global), and with no UTM or no code the page decides (startPageRegion: /es/start and the Brazil page
+  // are LATAM, /start and the other languages Global). Any other landing belongs to its campaign, whatever brings the visit.
+  function landingKey(page, campaign) {
+    const p = pathOf(page), hit = OWNED.find((x) => x.landing.test(p));
+    if (!hit) return 'latam';
+    if (!hit.sharedLanding) return hit.key;
+    return (campaignRegion(campaign) || startPageRegion(p)) === 'global' ? hit.key : 'latam';
+  }
   const campaign = (key) => CAMPAIGNS.find((c) => c.key === key) || null;
   // isCampaign('latam', c) = no other campaign claims c (untagged included); isCampaign('rocket', c) = a from-rocket campaign.
+  // What a page says by itself: the campaign of a product landing (/rocket, /es/anything…), 'latam' or 'global' for a
+  // /start page (startPageRegion), 'latam' for /latam, /latam-br and the Developer Network page, or '' for any other page.
+  function pageKey(page) {
+    const p = pathOf(page), hit = OWNED.find((x) => !x.sharedLanding && x.landing.test(p));
+    if (hit) return hit.key;
+    return startPageRegion(p) || (/^\/(es\/)?(latam(-br)?|developer-network(-co)?)\/?$/i.test(p) ? 'latam' : '');
+  }
+  // The campaign a visit counts in when its campaign and its entry page are both known. A launch_ campaign with no region
+  // code follows the page (pageKey), and is Global when the page decides nothing; any other campaign keeps campaignKey,
+  // and a LATAM one landingKey, so product campaigns (from-rocket, from-anything, from-lovable, ready-, developer-network)
+  // count as before.
+  function visitKey(campaign, page) {
+    if (isCodelessLaunch(campaign)) return pageKey(page) || 'global';
+    const byUtm = campaignKey(campaign);
+    return byUtm !== 'latam' ? byUtm : landingKey(page, campaign);
+  }
   function isCampaign(key, c) { return campaignKey(c) === key; }
-  function isCampaignLanding(key, page) { return landingKey(page) === key; }
+  function isCampaignLanding(key, page, campaign) { return landingKey(page, campaign) === key; }
   // Any campaign other than LATAM (Rocket, Lovable…): what the LATAM views leave out.
   function isOtherCampaign(c) { return campaignKey(c) !== 'latam'; }
-  function isOtherLanding(page) { return landingKey(page) !== 'latam'; }
+  function isOtherLanding(page, campaign) { return landingKey(page, campaign) !== 'latam'; }
   function classify({ source, medium, campaign, content } = {}) {
     const s = norm(source), m = norm(medium), c = norm(campaign);
     if (!s && !m && !c) return 'none';
@@ -140,7 +245,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ? first : { source: e.utm_source, medium: e.utm_medium, campaign: e.utm_campaign, content: e.utm_content };
   }
   const byKey = Object.fromEntries(CHANNELS.map((c) => [c.key, c]));
-  const api = { CHANNELS, CAMPAIGNS, campaign, campaignKey, landingKey, isCampaign, isCampaignLanding, isOtherCampaign, isOtherLanding, classify, isRocketCampaign, isRocketLanding, isTest, isTestPiece, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
+  const api = { CHANNELS, CAMPAIGNS, campaign, campaignKey, landingKey, isCampaign, isCampaignLanding, isOtherCampaign, isOtherLanding, isGlobalLaunch, isCodelessLaunch, campaignRegion, startPageRegion, pageKey, visitKey, campaignLanguage, LAUNCH_LANGUAGES, isEsPage, classify, isRocketCampaign, isRocketLanding, isTest, isTestPiece, testSql, TEST_RULE: { mediums: TEST_MEDIUMS, prefix: TEST_PREFIX, probe: TEST_PROBE }, formUtm, isMetaPaid: ({ source, medium } = {}) => META_SOURCES.has(norm(source)) && META_MEDIUMS.has(norm(medium)), label: (k) => (byKey[k] ? byKey[k].label : k), group: (k) => (byKey[k] ? byKey[k].group : 'general') };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.channels = api;
 })(typeof window !== 'undefined' ? window : this);

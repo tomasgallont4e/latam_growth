@@ -1,7 +1,7 @@
 'use strict';
 /* Hash router: one view module per sidebar item, swapped inside #view.
-   Growth Dashboard (2026-12-08): the sidebar has Overview (every campaign together), then one group per campaign of
-   public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable, Anything.com since 2026-12-08) with the same tabs each, then Operate and Data.
+   Growth Dashboard (2026-12-08): the sidebar has Overview (every campaign together) and, since 2026-12-11, Global view (views/globalView.js, #global: every campaign by country), then one group per campaign of
+   public/js/channels.js CAMPAIGNS (LATAM, Rocket, Lovable, Anything.com since 2026-12-08, Global launch since 2026-12-11) with the same tabs each, then Operate and Data.
    Tabs: LATAM keeps its bare names (#executive, #acquisition…), so old links and saved tabs still open LATAM; the other
    campaigns are #<campaign>/<tab> (#rocket/executive, #lovable/acquisition). Executive, Acquisition, Conversion, Social
    and Landing of every campaign, LATAM included, are views/campaign.js; Product usage, Pages and Targets are the LATAM views read for the

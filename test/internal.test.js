@@ -45,9 +45,21 @@ test('HogQL rule matches every pattern across email, company and name', () => {
   for (const p of ['think4ever', 'moadbus', 't4e']) assert.ok(sql.includes(`, '${p}') > 0`), p);
 });
 
+test('team accounts on other domains are internal by their whole email, never by a part of it', () => {
+  const I = fresh();
+  assert.ok(I.ACCOUNTS.length);
+  for (const email of I.ACCOUNTS) assert.strictEqual(I.isInternal({ email: ` ${email.toUpperCase()} ` }), true);
+  assert.ok(I.ACCOUNTS.includes('nanduri@gmail.com'));
+  assert.strictEqual(I.isInternal({ email: 'arjunnanduri@gmail.com' }), false, 'a longer address is another person');
+  assert.ok(I.ACCOUNTS.every((a) => !I.PATTERNS.includes(a)), 'the pages print PATTERNS, so no personal email goes there');
+  const sql = I.hogql({ email: 'E', company: 'C', name: 'N' });
+  assert.ok(sql.includes(` OR lower(E) IN ('${I.ACCOUNTS.join("', '")}')`));
+  assert.deepStrictEqual(I.posthogPersonFilters().at(-1), { key: 'email', type: 'person', operator: 'is_not', value: I.ACCOUNTS });
+});
+
 test('PostHog funnel filters exclude each pattern on email, company and name', () => {
   const I = fresh();
   const f = I.posthogPersonFilters();
-  assert.strictEqual(f.length, 9);
+  assert.strictEqual(f.length, 10); // 3 patterns × email/company/name + the team accounts by email
   assert.deepStrictEqual(f.find((x) => x.key === 'name' && x.value[0] === 't4e'), { key: 'name', type: 'person', operator: 'not_icontains', value: ['t4e'] });
 });
