@@ -120,7 +120,7 @@ function dashboard(stored = {}, hash = '') {
     },
   } });
   App.testLoad = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
-  for (const file of ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js', 'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/form.js', 'views/acquisition.js', 'app.js']) {
+  for (const file of ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js', 'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/acquisition.js', 'app.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), context, { filename: file });
   }
   App.S.from = '2026-10-01'; App.S.to = '2026-10-28';
@@ -137,7 +137,7 @@ test('metric corrections preserve the goal, channel and conversion charts', () =
   A.S.data.metrics = [metric('hubspot', 'sessions', 10, 'direct')];
   A.S.data.events = [{ kind: 'form_signup', date, internal: false }];
   const overview = A.views.overview.render(), conversion = A.views.conversion.render();
-  assert.match(overview, /LATAM 500K goal/);
+  assert.match(overview, /Overall goal/);
   assert.match(overview, /sign-ups once per person/);
   assert.match(conversion, /Sign-ups/);
   assert.doesNotMatch(overview + conversion, /Confirmed accounts created/);
@@ -255,11 +255,12 @@ test('GA4 paginated source/medium report combines aliases before ingest and excl
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   env(t, { GA4_PROPERTY_ID: '123', GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'test@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }) });
   const { connectors } = require('../lib/connectors');
-  const row = (source, medium, sessions) => ({ dimensionValues: ['20261020', source, medium].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
+  const row = (source, medium, sessions) => ({ dimensionValues: ['20261020', source, medium, '(not set)'].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
   t.mock.method(global, 'fetch', async (url, opts) => {
     if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse(opts.body);
-    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium') {
+    // Since 2026-12-03 the report also reads the campaign, which keeps the Rocket and Lovable campaigns apart (test/metaRocket.test.js).
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName') {
       return response({ rowCount: 4, rows: body.offset ? [row('linkedin', 'qa', 999), row('linkedin', 'paid-social', 15)] : [row('instagram', 'paid_social', 30), row('facebook', 'paid-social', 20)] });
     }
     return response({ rows: [] });
@@ -411,7 +412,7 @@ test('audited 4 CRM + 34 PostHog case never claims 38 verified accounts or 850% 
   assert.equal(A.D.ga().rate, 508 / 1752);
   const conversion = A.views.conversion.render(), overview = A.views.overview.render();
   assert.match(conversion, /29\.0%/);
-  assert.match(overview, /LATAM 500K goal · .*Monthly · .*sign-ups once per person \(first account_created or \$identify/);
+  assert.match(overview, /Overall goal · .*Monthly · .*sign-ups once per person \(first account_created or \$identify/);
   assert.doesNotMatch(conversion + overview, /850|72\.1%|35\.6%|38 sign-ups|Direct Platform Sign-ups/);
   assert.doesNotMatch(conversion, /Weakest step|drop-off<|continue</);
   A.S.exInt = false;
@@ -500,7 +501,7 @@ test('Overview opens with the 500K goal strip and section links, without the old
   const html = A.views.overview.render();
   assert.doesNotMatch(html, /overview-key-card|People on the landing|three key numbers/);
   assert.match(html, /class="card ov-status"/);
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /Monthly history/);
   assert.ok(html.indexOf('ov-status') < html.indexOf('Funnel · 7 steps') && html.indexOf('Funnel · 7 steps') < html.indexOf('ov-trend-card'), 'goal strip, then the funnel, then the daily chart');
   assert.doesNotMatch(html, /class="axis-pct"|\(right axis\)/, 'no right % axis on the Overview chart');
@@ -988,9 +989,9 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
         ['2026-11-04', '', [], 1],
       ] });
     }
-    if (sql.includes('project_key') && sql.includes('left_out')) {
+    if (sql.includes('count(DISTINCT') && sql.includes('project_id')) {
       projectSql = sql;
-      return response({ results: [['2026-11-05', 0, '(not set)', 2], ['2026-11-05', 1, '(not set)', 4]] });
+      return response({ results: [['2026-11-05', 0, 2], ['2026-11-05', 1, 4]] });
     }
     return response({ results: [] });
   });
@@ -1009,8 +1010,8 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
   assert.equal(rows[1].internal, true);
   assert.ok(rows.every((r) => !('uid' in r) && !('portal_user_id' in r)), 'no identifiers stored');
   assert.deepEqual(load.snapshots.find((s) => s.key === 'product_projects').rows, [
-    { date: '2026-11-05', internal: false, campaign_key: 'latam', projects: 2 },
-    { date: '2026-11-05', internal: true, campaign_key: 'latam', projects: 4 },
+    { date: '2026-11-05', internal: false, projects: 2 },
+    { date: '2026-11-05', internal: true, projects: 4 },
   ]);
 });
 
@@ -1236,7 +1237,7 @@ test('Overview sign-up goal stays on first identify and outcomes are separate', 
   A.S.data.goalPlan = require('../lib/targets').DEFAULT_PLAN;
   const html = A.views.overview.render();
   assert.equal(A.D.signups(), 21);
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /sign-ups once per person/);
   assert.match(html, /data-go="product"/);
   assert.match(html, /sign-ups once per person \(first account_created or \$identify/);
@@ -1391,7 +1392,7 @@ test('Top content leaves Rocket posts to the Rocket tab and shows what each post
   assert.match(card, /LinkedIn page posts published Oct 1 – Dec 4 · ranked by engagement rate · 3 of 3 ranked/);
   assert.match(card, />LATAM carousel<\/a><button type="button" class="post-preview" data-preview="urn:li:ugcPost:303" aria-expanded="false">Preview<\/button><br><small class="text-muted">images · piece <code>carousel_es<\/code><\/small>/);
   assert.match(card, /<span>No link<\/span><br><small class="text-muted">video<\/small>/, 'no urn: no preview');
-  assert.match(card, /are in the Rocket tab: 2 in these dates\. 1 post has a link the sync could not read, so it stays in Social and Paid\./);
+  assert.match(card, /are in each campaign&#39;s Social and Paid: 2 in these dates\. 1 post has a link the sync could not read, so it stays in Social and Paid\./);
   assert.doesNotMatch(card, /NaN|undefined/);
   for (const r of [{ utm_campaign: 'From_Rocket_search_es' }, { link: 'https://go.think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocket/es/' }]) assert.equal(A.isRocketPost(r), true, JSON.stringify(r));
   for (const r of [{ link: 'https://think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocketship' }, { utm_campaign: 'launch_latam_202611' }, {}]) assert.equal(A.isRocketPost(r), false, JSON.stringify(r));
@@ -1551,7 +1552,7 @@ test('Overview offers drilldowns, the 7-step funnel with a country selector, and
   const A = dashboard();
   A.S.data.goalPlan = require('../lib/targets').DEFAULT_PLAN;
   const html = A.views.overview.render();
-  assert.match(html, /LATAM 500K goal/);
+  assert.match(html, /Overall goal/);
   assert.match(html, /data-go="targets"/);
   assert.match(html, /data-go="acquisition"/);
   assert.match(html, /data-go="conversion"/);
@@ -1661,7 +1662,10 @@ test('HubSpot plan and credits search retries once after the per-second limit', 
   let planCalls = 0;
   t.mock.method(global, 'fetch', async (url, opts = {}) => {
     if (!String(url).includes('/crm/v3/objects/contacts/search')) return response({});
-    if (!JSON.parse(opts.body).properties.includes('t4e_plan_name')) return response({ results: [] });
+    const body = JSON.parse(opts.body);
+    // The Early Builders members search (lib/earlyBuilders.js, 2026-12-08) also asks for t4e_plan_name: not this one.
+    if (JSON.stringify(body.filterGroups || []).includes('t4e_dn_origin')) return response({ results: [] });
+    if (!body.properties.includes('t4e_plan_name')) return response({ results: [] });
     planCalls += 1;
     if (planCalls === 1) return { ok: false, status: 429, text: async () => '{"message":"You have reached your secondly limit."}' };
     return response({ results: [{ id: '1', properties: { email: 'ana@cliente.co', t4e_plan_name: 'Builder', t4e_credits_used: '3' } }] });
@@ -1709,40 +1713,6 @@ test('Product usage is pending, not zero, when the PostHog query failed', () => 
   const html = A.views.product.render();
   assert.match(html, /PostHog product usage query failed/);
   assert.doesNotMatch(html, /class="overview-metric-value">0</);
-});
-
-function formDashboard({ formStarts = true } = {}) {
-  const A = dashboard();
-  const cover = { from: '2026-10-01', to: '2026-11-05' };
-  A.S.data.snapshots.push(
-    { source: 'ga4', key: 'executive_landing', ...cover, rows: [{ available: true, form_start_available: formStarts }] },
-    { source: 'hubspot', key: 'utm_capture', ...cover, rows: [{ available: true }] },
-  );
-  const days = (from, to) => A.ui.days(from, to);
-  for (const d of days('2026-10-21', '2026-10-27')) A.S.data.metrics.push({ source: 'ga4', metric: 'ga_exec_geo_sessions', date: d, dim: 'country', dim_value: 'Colombia', value: 100 });
-  for (const d of days('2026-10-29', '2026-11-05')) A.S.data.metrics.push({ source: 'ga4', metric: 'ga_exec_geo_sessions', date: d, dim: 'country', dim_value: 'Colombia', value: 200 }, { source: 'ga4', metric: 'ga_exec_form_starts', date: d, value: 2 });
-  A.S.data.metrics.push({ source: 'ga4', metric: 'ga_exec_form_starts', date: '2026-10-24', value: 1 });
-  A.S.data.events.push(
-    { kind: 'form_signup', date: '2026-10-30', internal: false, site_host: 'go.think4ever.com', form: 'Registro LATAM' },
-    { kind: 'form_signup', date: '2026-10-30', internal: false, site_host: 'think4ever.com', form: 'Early Builders' },
-    { kind: 'form_signup', date: '2026-10-31', internal: true, site_host: 'go.think4ever.com', form: 'Registro LATAM' },
-  );
-  return A;
-}
-
-test('Sign-up form compares daily averages before and after the short form', () => {
-  const html = formDashboard().views.form.render();
-  assert.match(html, /Before is Oct 21 – Oct 27 and after is Oct 29 – Nov 5/);
-  assert.match(html, /Form starts per day[\s\S]*?0\.1<\/td>[\s\S]*?>2<\/td>/, 'starts per day: 1 in 7 days before, 16 in 8 days after');
-  assert.match(html, /Form starts per landing session[\s\S]*?0\.14%[\s\S]*?1\.00%/);
-  assert.match(html, /Form submissions per day[\s\S]*?>0<\/td>[\s\S]*?0\.1<\/td>/, 'only the external landing submission counts');
-});
-
-test('Sign-up form shows Pending, not zero, when GA4 form starts are not reported', () => {
-  const html = formDashboard({ formStarts: false }).views.form.render();
-  assert.match(html, /Form starts per day[\s\S]*?Pending[\s\S]*?Pending/);
-  assert.match(html, /Form starts<small>[^<]*<\/small><\/span><div class="funnel-track pending"><\/div><span class="funnel-count"><span class="awaiting-chip">Awaiting GA4</);
-  assert.doesNotMatch(html, /class="kpi-value hero"[^>]*>0</);
 });
 
 function executiveWithReview(review) {
@@ -2149,7 +2119,7 @@ test('the assistant reads the funnel card as drawn: window, country, step %, wea
   const html = A.views.overview.render();
   const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
   assert.equal(f.window, 'Nov 11 – Nov 17');
-  assert.ok(html.includes(`<div class="card-sub">${f.window} · All countries`), 'same window as the card');
+  assert.ok(html.includes(`<div class="card-sub">${f.window} · All campaigns · All countries`), 'same window as the card');
   assert.equal(f.country, 'All countries');
   assert.equal(f.steps[0].value, 15000, 'Nov 5 is outside the weekly window');
   assert.equal(f.steps[1].pct_of_previous, 150 / 15000, 'step 2 is the GA4 sessions with each network UTM');
@@ -2188,7 +2158,7 @@ test('step 1 adds the organic LinkedIn page impressions and step 2 counts GA4 vi
   assert.equal(f.steps[1].step, 'Clicks to the landing');
   assert.equal(f.steps[2].value, 110, 'landing sessions leave out the 9 test visits');
   assert.match(html, /36% from campaigns · 64% organic and other sources/, 'step 3 splits the 110 non-test sessions: 40 from campaigns, 70 direct');
-  assert.equal(f.steps[1].source, 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · without the Rocket landing');
+  assert.equal(f.steps[1].source, 'GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit · every campaign landing');
   assert.deepEqual(f.steps[1].value, 40);
   assert.match(html, /<div class="funnel-detail" role="listitem"><details class="funnel-origin" id="ov-origin" open><summary><span class="fo-title">Where they came from<\/span><span class="fo-sum">40 campaign links · 70 other sources<\/span>/, 'step 3 opens where its sessions came from, in place');
   assert.match(html, /<li class="fo-row"><span class="fo-label">Campaign links \(step 2\)<\/span><span class="fo-n">40<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Meta<\/span><span class="fo-n">20<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">Google Ads<\/span><span class="fo-n">15<\/span><\/li><li class="fo-row is-sub"><span class="fo-label">LinkedIn<\/span><span class="fo-n">5<\/span><\/li>/, 'campaign links split by network when no visit comes from earlier ads');
@@ -2332,7 +2302,7 @@ test('started sign-up stays on PostHog like accounts created, and the note under
   const f = JSON.parse(JSON.stringify(A.overviewFunnel()));
   assert.equal(f.steps[3].value, 45, 'PostHog started sign-up, the same tool and days as accounts created');
   // No PostHog split by UTM in this fixture: the step keeps Rocket.new people and says so (rocket.test.js covers the split).
-  assert.equal(f.steps[3].source, 'PostHog · registration started or account created · External · Rocket.new not split yet');
+  assert.equal(f.steps[3].source, 'PostHog · registration started or account created · External · every campaign');
   assert.equal(f.steps[3].with_registration_started, 1);
   assert.equal(f.steps[3].landing_sign_up_starts_ga4, 12, 'GA4 landing starts from Nov 6, the QA visit left out, as a reference only');
   assert.equal(f.steps[4].pct_of_previous, 20 / 45, 'accounts stay part of started sign-up');
