@@ -29,7 +29,9 @@
   // an, msg and th: Meta's {{site_source_name}} for Audience Network, Messenger and Threads (added 2026-12-07; the
   // accounts of the Rocket Meta campaign that arrived through Audience Network were showing under Other).
   // '{{site_source_name}}': Meta's macro left unreplaced (12 launch_meta_co_202612 visits on 2026-12-10).
-  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads', '{{site_source_name}}']);
+  // whatsapp and wa: Meta ads on WhatsApp (global launch, 2026-12-11). The macro has no WhatsApp value, so links shared in a
+  // WhatsApp chat carry utm_source=whatsapp by hand; with a paid medium only a Meta ad can bring them.
+  const META_SOURCES = new Set(['instagram', 'facebook', 'ig', 'fb', 'meta', 'an', 'audience_network', 'audience-network', 'msg', 'messenger', 'th', 'threads', 'whatsapp', 'wa', '{{site_source_name}}']);
   const META_MEDIUMS = new Set(['paid_social', 'paid-social', 'paid', 'cpc', 'ppc']);
 // Every Rocket campaign (one per language or network): from-rocket, from-rocket-search-en, from_rocket_search_es…
 const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;

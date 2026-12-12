@@ -144,14 +144,91 @@ test('Acquisition country table: one row per country for the campaign, sources n
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'most impressions first, Unknown last');
   assert.ok(!html.includes('Colombia'), 'another campaign stays out');
   assert.ok(!html.includes('Canada'), 'dates outside the window stay out');
-  assert.match(html, /<b>Total<\/b><\/td><td class="td-num">11,300<\/td>/);
+  assert.match(html, /<b>Total<\/b><\/td><td class="td-num[^"]*">11,300<\/td>/);
   assert.match(html, /ads seen in 2 countries · 37 sessions · 0 accounts/);
-  assert.match(html, /PostHog has not sent countries yet/);
+  assert.match(html, /LinkedIn Ads, PostHog have not sent countries yet/);
   // Unknown keeps its own row even when more than 15 countries fold into "Other countries".
   A.S.data.metrics.push(...Array.from({ length: 16 }, (_, i) => m('ga4', 'ga_campaign_geo_sessions', `rocket|${['Chile', 'Peru', 'Spain', 'France', 'Italy', 'Japan', 'Kenya', 'Ghana', 'Nepal', 'Iraq', 'Oman', 'Qatar', 'Cuba', 'Fiji', 'Mali', 'Chad'][i]}`, 1)));
   const many = A.campaignGeo(rocket);
   assert.match(many, /Other \d+ countries/);
-  assert.match(many, /<td class="">Unknown \(no location\)<\/td><td class="td-num">10,000<small>/);
+  assert.match(many, /<td class="">Unknown \(no location\)<\/td><td class="td-num[^"]*">10,000<small>/);
   const empty = A.campaignGeo(A.channels.campaign('anything'));
   assert.match(empty, /No Anything\.com countries in these dates/);
+});
+
+test('Acquisition country layers: the picked layer orders the table and the bars, LinkedIn Ads joins the ad columns', () => {
+  const A = dashboard();
+  const rocket = A.channels.campaign('rocket');
+  A.S.data.metrics = [
+    m('meta', 'ad_impressions_campaign_geo', 'rocket|India', 900), m('meta', 'ad_clicks_campaign_geo', 'rocket|India', 4),
+    m('linkedin_ads', 'ad_impressions_campaign_geo', 'rocket|United States', 300), m('linkedin_ads', 'ad_clicks_campaign_geo', 'rocket|United States', 12), m('linkedin_ads', 'ad_spend_campaign_geo', 'rocket|United States', 20),
+    m('ga4', 'ga_campaign_geo_sessions', 'rocket|Egypt', 50), m('ga4', 'ga_campaign_geo_sessions', 'rocket|India', 5),
+  ];
+  const rowOrder = (html, names) => names.map((c) => html.indexOf(`<td class="">${c}</td>`));
+  const sorted = (a) => a.every((i) => i > 0) && [...a].sort((x, y) => x - y).join() === a.join();
+  // Default layer: impressions, with the LinkedIn impressions in the split column.
+  let html = A.campaignGeo(rocket);
+  assert.match(html, /data-geo-layer="impressions" aria-pressed="true"/);
+  assert.ok(sorted(rowOrder(html, ['India', 'United States', 'Egypt'])));
+  assert.match(html, /<td class="">United States<\/td><td class="td-num[^"]*">300<small> · 25%<\/small><\/td>.*?<td class="td-num">0 · 0 · 300<\/td>/);
+  assert.match(html, /Ad impressions by country/);
+  // Clicks layer: the United States leads, and the split column shows clicks.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'clicks' : undefined);
+  html = A.campaignGeo(rocket);
+  assert.match(html, /data-geo-layer="clicks" aria-pressed="true"/);
+  assert.ok(sorted(rowOrder(html, ['United States', 'India', 'Egypt'])));
+  assert.match(html, /Top countries · Clicks/);
+  assert.match(html, /Google · Meta · LinkedIn \(clicks\)/);
+  // Sessions layer: Egypt leads.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'sessions' : undefined);
+  html = A.campaignGeo(rocket);
+  assert.ok(sorted(rowOrder(html, ['Egypt', 'India', 'United States'])));
+  assert.match(html, /data-geo-map data-geo-key="rocket" data-from="2026-12-01" data-to="2026-12-08" data-layer="sessions"/);
+  // A layer with nothing in the dates says so instead of drawing an empty map.
+  A.store = (k) => (k === 't4e-growth-geo-layer' ? 'accounts' : undefined);
+  assert.match(A.campaignGeo(rocket), /No accounts in these dates/);
+});
+
+test('Country rates: each one against the campaign average, few data left out, cost per account lower is better', () => {
+  const A = dashboard();
+  const rocket = A.channels.campaign('rocket');
+  const country = (name, impressions, clicks, spend, sessions, accounts) => [
+    m('google_ads', 'ad_impressions_campaign_geo', `rocket|${name}`, impressions), m('google_ads', 'ad_clicks_campaign_geo', `rocket|${name}`, clicks),
+    m('google_ads', 'ad_spend_campaign_geo', `rocket|${name}`, spend), m('ga4', 'ga_campaign_geo_sessions', `rocket|${name}`, sessions),
+    m('posthog', 'ph_accounts_campaign_geo', `rocket|${name}`, accounts),
+  ];
+  // Averages over the known countries: CTR 600 / 35,000 = 1.71%, click → account 57 / 600 = 9.5%, cost per account $380 / 57 = $6.67.
+  A.S.data.metrics = [...country('United States', 20000, 440, 200, 300, 40), ...country('India', 10000, 100, 150, 60, 5), ...country('Brazil', 5000, 60, 30, 40, 12),
+    m('meta', 'ad_impressions_campaign_geo', 'rocket|Unknown', 9000), m('posthog', 'ph_accounts_campaign_geo', 'rocket|Unknown', 30)];
+  const { judge, RATES } = A.campaignGeo;
+  const R = Object.fromEntries(RATES.map((r) => [r.key, r]));
+  const { list } = A.campaignGeo.countries('rocket', A.S.from, A.S.to);
+  const known = list.filter((r) => r.country !== 'Unknown');
+  const avg = known.reduce((t, r) => { for (const f of ['impressions', 'clicks', 'spend', 'sessions', 'accounts']) t[f] += r[f]; return t; }, { impressions: 0, clicks: 0, spend: 0, sessions: 0, accounts: 0 });
+  const row = (n) => known.find((r) => r.country === n);
+  assert.deepEqual([judge(R.ctr, row('United States'), avg).tone, judge(R.ctr, row('United States'), avg).step], ['better', 2], '2.2% vs 1.71% is 28% better');
+  assert.equal(judge(R.ctr, row('India'), avg).tone, 'worse');
+  assert.equal(judge(R.acct, row('United States'), avg).tone, 'near', '9.1% vs 9.5% is within 10%');
+  assert.equal(judge(R.cpa, row('India'), avg).tone, 'few', '5 accounts are under the minimum of 10');
+  assert.equal(judge(R.cpa, row('United States'), avg).tone, 'better', '$5.00 per account under the $6.67 average is better');
+
+  // With nothing kept in the browser, the block opens on click → account, since some country has 50 clicks.
+  const html = A.campaignGeo(rocket);
+  assert.match(html, /data-layer="acct"/);
+  assert.match(html, /Rate vs Rocket average/);
+  assert.match(html, /Click → account by country/);
+  assert.match(html, /Brazil is the best at 20%/);
+  assert.match(html, /India is the lowest at 5\.0%/);
+  // The table: each count with its rate under it, and the total row with the average.
+  assert.match(html, /2\.20% CTR <span class="geo-d better">▲ \+0\.49 pts<\/span>/);
+  assert.match(html, /<b>Total<\/b>.*1\.71% CTR <span class="geo-d near">average<\/span>/s);
+  assert.match(html, /The averages leave out the row with no location/);
+
+  // Cost per account: India has too few accounts and is listed apart; a cheaper country reads blue with a ▼.
+  A.store = (k, v) => (v === undefined ? 'cpa' : null);
+  const cpa = A.campaignGeo(rocket);
+  assert.match(cpa, /Cost per account vs Rocket average/);
+  assert.match(cpa, /Few data, not compared \(under 10 accounts\): India \(5\)/);
+  assert.match(cpa, /\$5\.00 per account <span class="geo-d better">▼ −\$1\.67<\/span>/);
+  assert.match(cpa, /Brazil is the best at \$2\.50/);
 });
