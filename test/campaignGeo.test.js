@@ -94,7 +94,8 @@ test('GA4: sessions by campaign and country, tests left out; with no UTM the ent
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   env(t, { GA4_PROPERTY_ID: '123', GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'test@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }) });
   const { connectors } = require('../lib/connectors');
-  const row = (source, medium, campaign, country, sessions, landing = '/latam') => ({ dimensionValues: ['20261205', source, medium, campaign, country, landing].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
+  // Global launch visits count from launch.COUNT_FROM (Dec 13, 6:00 pm), so the rows are dated after it.
+  const row = (source, medium, campaign, country, sessions, landing = '/latam') => ({ dimensionValues: ['20261214', source, medium, campaign, country, landing].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
   t.mock.method(global, 'fetch', async (url, opts) => {
     if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse(opts.body);

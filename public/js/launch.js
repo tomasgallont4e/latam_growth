@@ -14,9 +14,10 @@
   ];
   // Sign-ups kept hour by hour for the reads and the test block: these days, plus the last KEEP_LAST days.
   const KEEP = { from: '2026-12-11', to: '2026-12-16' }, KEEP_LAST = 3;
-  // The Global view lists test sign-ups from this Bogota minute on: on 2026-12-13 at 5:50 pm the team asked to clear the 41
-  // tests made before and during the launch day. Earlier tests stay out of the list; they were never in any total.
-  const TESTS_FROM = '2026-12-13 17:50';
+  // Visits to the Global launch pages count from this Bogota hour on (asked 2026-12-13, 5:50 pm): the 41 sessions on
+  // /start and /{language}/start before it were the team testing the pages. lib/connectors.js leaves every GA4 row of
+  // the Global launch before it out (whole days before, and the hours before it on its day).
+  const COUNT_FROM = '2026-12-13 18:00';
 
   // tag = the language as the paid campaign names write it (jp for Japanese, like the Google Search campaigns of the team).
   // Since 2026-12-11, 5:00 p.m. the names follow the region rule of public/js/channels.js: English is glb (the global
@@ -89,7 +90,7 @@
     return { signups, projects, groups: [...groups.values()].sort((x, y) => y.signups - x.signups || y.projects - x.projects) };
   }
 
-  const api = { START, READS, KEEP, KEEP_LAST, TESTS_FROM, LANGUAGES, MARKETS, NETWORKS, NAMES, testLink, languageOf, languageName, bogota, addHours, readState, tally };
+  const api = { START, READS, KEEP, KEEP_LAST, COUNT_FROM, LANGUAGES, MARKETS, NETWORKS, NAMES, testLink, languageOf, languageName, bogota, addHours, readState, tally };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.launch = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -183,7 +183,7 @@
 
   /* ---------- 3. Test sign-ups ---------- */
   function testsCard() {
-    const U = A.ui, L = A.launch, data = stored(), tests = (data.ok ? data.tests : []).filter((t) => String(t.at || '') >= L.TESTS_FROM);
+    const U = A.ui, L = A.launch, data = stored(), tests = data.ok ? data.tests : [];
     const links = U.details('Test links', `${L.LANGUAGES.length} languages`, U.table([
       { t: 'Language', f: (l) => U.esc(l.name) },
       { t: 'Link', f: (l) => `<code class="gv-code">${U.esc(L.testLink(l))}</code>` },
@@ -202,7 +202,7 @@
       { t: 'Project', f: (r) => (r.project ? 'Yes' : 'No') },
     ], tests.slice(0, 50));
     const note = '<p class="card-note">A test is a sign-up with utm_medium qa, test or prueba, or a team account. These rows are never added to sign-ups, projects or the reads.</p>';
-    return U.card({ cls: 'gv-tests', title: 'Test sign-ups', sub: `${plural(tests.length, 'test', 'tests')} since ${when(L.TESTS_FROM)} · ${left.length ? `${left.length} of ${L.LANGUAGES.length} languages still to test` : 'every landing language tested'} · never counted in any total`, body: langs + table + note + links });
+    return U.card({ cls: 'gv-tests', title: 'Test sign-ups', sub: `${plural(tests.length, 'test', 'tests')} since ${U.dshort(L.KEEP.from)} · ${left.length ? `${left.length} of ${L.LANGUAGES.length} languages still to test` : 'every landing language tested'} · never counted in any total`, body: langs + table + note + links });
   }
 
   /* ---------- 4. Campaign names ---------- */

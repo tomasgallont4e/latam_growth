@@ -201,16 +201,11 @@ test('Global view: a read gives the totals, the summary to paste and its tests a
       { at: '2026-12-13 10', project: '2026-12-13 11', country: 'Germany', language: 'de', campaign: 'launch_search_de_202612', key: 'global', n: 3 },
       { at: '2026-12-13 12', project: '', country: 'Unknown', language: 'en', campaign: '', key: 'latam', n: 1 },
     ] },
-    { ...keys, key: 'launch_tests', rows: [
-      { at: '2026-12-13 18:02', country: 'Colombia', language: 'ja', source: 'qa', medium: 'qa', campaign: 'launch_global_ja_202612', key: 'global', why: 'utm', project: false },
-      // Before TESTS_FROM (Dec 13, 5:50 pm): cleared from the list.
-      { at: '2026-12-12 17:02', country: 'Colombia', language: 'fr', source: 'qa', medium: 'qa', campaign: 'launch_global_fr_202612', key: 'global', why: 'utm', project: false },
-    ] },
+    { ...keys, key: 'launch_tests', rows: [{ at: '2026-12-12 17:02', country: 'Colombia', language: 'ja', source: 'qa', medium: 'qa', campaign: 'launch_global_ja_202612', key: 'global', why: 'utm', project: false }] },
   ];
   const html = A.views.global.render();
   assert.match(html, /First read, Sun Dec 13, 6:00 pm Bogotá: 4 sign-ups, 3 accounts with a project \(75%\)\. Top countries: Germany 3, no country 1\. Languages: German 3, English 1\. Campaigns: Global launch 3, LATAM 1\./);
-  assert.match(html, /1 test since Sun Dec 13, 5:50 pm · 6 of 7 languages still to test · never counted in any total/);
-  assert.match(html, /Sun Dec 13, 6:02 pm/);
-  assert.doesNotMatch(html, /Sat Dec 12, 5:02 pm/, 'tests before TESTS_FROM are cleared');
+  assert.match(html, /1 test since Dec 11 · 6 of 7 languages still to test · never counted in any total/);
+  assert.match(html, /Sat Dec 12, 5:02 pm/);
   assert.match(html, /launch_linkedin_jp_202612/);
 });
