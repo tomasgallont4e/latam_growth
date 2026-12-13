@@ -153,7 +153,10 @@
     const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads · Reddit Ads'} · paid campaigns starting ${tagOf(c)} and ${c.name} LinkedIn page posts`;
     if (impKnown.length) steps.push({ name: 'Impressions', src: impSrc, n: add(impKnown.map((x) => x.n)), parts: imp });
     else {
-      const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions') || D.has(p.parent, 'ad_impressions')) ? 'Pending · daily sync limit reached' : 'No ad platform has reported';
+      // Pending only when this campaign's ads reported before; ad platforms that report other campaigns but none of this
+      // one's ads (the Global launch ads on Dec 13, before their first impression) mean no ad has served yet.
+      const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions')) ? 'Pending · daily sync limit reached'
+        : PLATFORMS.some((p) => D.has(p.parent, 'ad_impressions')) ? `No ${c.name} ad has reported impressions yet` : 'No ad platform has reported';
       steps.push({ name: 'Impressions', src: impSrc, n: null, note: why, parts: imp });
     }
     steps[0].group = 'Ads';
