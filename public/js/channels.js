@@ -80,11 +80,16 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     if (pair) return LATAM_MARKETS.has(pair[2]) ? 'latam' : 'global';
     return /^[a-z]{2}$/.test(x) && !NOT_CODES.has(x) ? 'global' : '';
   }
+  // On a landing- name the code is the page's language (2026-12-12, 1:55 p.m.: the redesigned /start pages send
+  // landing-sv-v1-sv, landing-ar-v1-ar, landing-ja-v1-ja… with no UTM). Swedish (sv) and Arabic (ar) share their code
+  // with El Salvador and Argentina, so on a landing- name they read as Global; as a launch_ code they stay LATAM.
+  const LANDING_LANGUAGES = new Set(['sv', 'ar']);
   // 'latam', 'global' or '' (no launch_ or landing- name, or no code in it).
   function campaignRegion(campaign) {
     const w = words(campaign);
-    const codes = w[0] === 'launch' ? w.slice(1) : w[0] === 'landing' && w[1] && !/^v\d+$/.test(w[1]) ? [w[1]] : [];
-    const found = codes.map(codeRegion);
+    const landing = w[0] === 'landing' && w[1] && !/^v\d+$/.test(w[1]);
+    const codes = w[0] === 'launch' ? w.slice(1) : landing ? [w[1]] : [];
+    const found = codes.map((x) => (landing && LANDING_LANGUAGES.has(x) ? 'global' : codeRegion(x)));
     return found.includes('latam') ? 'latam' : found.includes('global') ? 'global' : '';
   }
   function isGlobalLaunch(campaign) { return campaignRegion(campaign) === 'global' || isCodelessLaunch(campaign); }

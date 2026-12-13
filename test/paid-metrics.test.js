@@ -989,9 +989,10 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
         ['2026-11-04', '', [], 1],
       ] });
     }
-    if (sql.includes('count(DISTINCT') && sql.includes('project_id')) {
+    // Since 2026-12-11: projects on the day of their first project_created, with the campaign of the account.
+    if (sql.includes('AS left_out') && sql.includes('project_key')) {
       projectSql = sql;
-      return response({ results: [['2026-11-05', 0, 2], ['2026-11-05', 1, 4]] });
+      return response({ results: [['2026-11-05', 0, '(not set)', 2], ['2026-11-05', 1, '(not set)', 4]] });
     }
     return response({ results: [] });
   });
@@ -1010,8 +1011,8 @@ test('PostHog product usage snapshot is per portal account, internal-aware and s
   assert.equal(rows[1].internal, true);
   assert.ok(rows.every((r) => !('uid' in r) && !('portal_user_id' in r)), 'no identifiers stored');
   assert.deepEqual(load.snapshots.find((s) => s.key === 'product_projects').rows, [
-    { date: '2026-11-05', internal: false, projects: 2 },
-    { date: '2026-11-05', internal: true, projects: 4 },
+    { date: '2026-11-05', internal: false, campaign_key: 'latam', projects: 2 },
+    { date: '2026-11-05', internal: true, campaign_key: 'latam', projects: 4 },
   ]);
 });
 

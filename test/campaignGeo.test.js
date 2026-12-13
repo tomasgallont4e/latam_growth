@@ -90,22 +90,26 @@ test('Google Ads: user locations by campaign, location ids read to country names
   assert.deepEqual(byWhere(rowsOf(load, 'ad_clicks_campaign_geo')), { 'rocket|United States': 15, 'rocket|India': 1, 'latam|Unknown': 0 });
 });
 
-test('GA4: sessions by campaign and country, tests left out', async (t) => {
+test('GA4: sessions by campaign and country, tests left out; with no UTM the entry page decides', async (t) => {
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   env(t, { GA4_PROPERTY_ID: '123', GA4_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'test@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }) });
   const { connectors } = require('../lib/connectors');
-  const row = (source, medium, campaign, country, sessions) => ({ dimensionValues: ['20261205', source, medium, campaign, country].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
+  const row = (source, medium, campaign, country, sessions, landing = '/latam') => ({ dimensionValues: ['20261205', source, medium, campaign, country, landing].map((value) => ({ value })), metricValues: [{ value: String(sessions) }] });
   t.mock.method(global, 'fetch', async (url, opts) => {
     if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse(opts.body);
-    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId') {
-      return response({ rowCount: 5, rows: body.offset ? [row('google', 'qa', 'from-rocket', 'US', 99), row('(direct)', '(none)', '(not set)', 'MX', 4)]
-        : [row('google', 'cpc', 'from-rocket-search-en', 'US', 30), row('g2', 'referral', 'from-rocket', 'US', 5), row('instagram', 'paid_social', 'launch_latam_202611', '(not set)', 7)] });
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage') {
+      return response({ rowCount: 9, rows: body.offset ? [row('google', 'qa', 'from-rocket', 'US', 99), row('(direct)', '(none)', '(not set)', 'MX', 4),
+        // No UTM: /start and /fr/start are the global launch, /es/start LATAM, /rocket Rocket. A LATAM code wins on /fr/start.
+        row('(direct)', '(none)', '(not set)', 'US', 6, '/start'), row('(direct)', '(none)', '(not set)', 'FR', 3, '/fr/start'), row('(direct)', '(none)', '(not set)', 'CO', 2, '/es/start'),
+        row('(direct)', '(none)', '(not set)', 'IN', 1, '/rocket'), row('an', 'paid_social', 'launch_meta_co_202612', 'CO', 8, '/fr/start')]
+        : [row('google', 'cpc', 'from-rocket-search-en', 'US', 30, '/rocket'), row('g2', 'referral', 'from-rocket', 'US', 5), row('instagram', 'paid_social', 'launch_latam_202611', '(not set)', 7)] });
     }
     return response({ rows: [] });
   });
   const load = await connectors.ga4();
-  assert.deepEqual(byWhere(rowsOf(load, 'ga_campaign_geo_sessions')), { 'rocket|United States': 35, 'latam|Unknown': 7, 'latam|Mexico': 4 });
+  assert.deepEqual(byWhere(rowsOf(load, 'ga_campaign_geo_sessions')), { 'rocket|United States': 35, 'latam|Unknown': 7, 'latam|Mexico': 4,
+    'global|United States': 6, 'global|France': 3, 'latam|Colombia': 10, 'rocket|India': 1 });
 });
 
 // The country table, drawn in the same harness as test/earlyBuilders.test.js.
