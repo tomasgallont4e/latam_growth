@@ -34,6 +34,13 @@ function reddit(calls, opts = {}) {
       if (u.searchParams.get('page') === '2') return response({ data: [{ id: 'c3', name: 'from-lovable-reddit' }], pagination: {} });
       return response({ data: [{ id: 'c1', name: 'from-rocket-reddit' }, { id: 'c2', name: 'Reddit LATAM test' }], pagination: { next_url: `${u.origin}${u.pathname}?page=2` } });
     }
+    if (path.endsWith('/ads')) {
+      if (opts.ads) return response(opts.ads);
+      return response({ data: [
+        { id: 'a1', name: 'image-en-switch', campaign_id: 'c1', effective_status: 'ACTIVE', click_url: 'https://go.think4ever.com/rocket?utm_source=reddit&utm_medium=paid_social&utm_campaign=from-rocket-reddit&utm_content=image-en-switch' },
+        { id: 'a2', name: 'image-es-switch', campaign_id: 'c4', configured_status: 'ACTIVE', post_id: 't3_x' },
+      ], pagination: {} });
+    }
     if (path.endsWith('/reports')) {
       if (opts.report) return response(opts.report);
       return response({ data: { metrics: [
@@ -88,6 +95,31 @@ test('Reddit Ads reads impressions, clicks and spend by day and campaign, spend 
   assert.equal(cov.refresh_token_rotated, false);
   assert.equal(load.snapshots.find((s) => s.key === 'spend_currency').rows[0].currency, 'USD');
   assert.doesNotMatch(JSON.stringify(load), /app-secret-456789|refresh-token-abcdef|access-1/, 'no credential is stored');
+});
+
+test('Reddit ad URLs are read for the campaign map, and a bad URL or an unreadable list is flagged, not fatal', async (t) => {
+  t.mock.method(global, 'fetch', reddit([]));
+  const load = await fresh().redditAds({ env: ENV, now: NOW });
+  const urls = load.snapshots.find((s) => s.key === 'ads_urls').rows;
+  assert.deepEqual(urls.map((r) => [r.campaign, r.ad, r.status, !!r.url, r.fields || '']), [
+    ['from-rocket-reddit', 'image-en-switch', 'ACTIVE', true, ''],
+    ['Campaign c4', 'image-es-switch', 'ACTIVE', false, 'campaign_id,configured_status,id,name,post_id'],
+  ]);
+  const { campaignMap, logLines } = require('../lib/campaignMap');
+  const snap = (rows) => [{ source: 'reddit_ads', key: 'ads_urls', pulled_at: '2026-12-13T22:00:00Z', rows }];
+  const line = (rows) => logLines(campaignMap({ snapshots: snap(rows), today: '2026-12-13' })).find((l) => l.includes('reddit_ads tracking'));
+  assert.match(line(urls), /rocket: from-rocket-reddit \[ACTIVE\] 1 ad -> go\.think4ever\.com\/rocket utm reddit\/paid_social\/from-rocket-reddit\/image-en-switch OK/);
+  assert.match(line(urls), /no URL \(fields: campaign_id,configured_status,id,name,post_id\)/);
+  // The us-es campaign sending its ads with the other campaign's name.
+  assert.match(line([{ campaign: 'from-rocket-reddit-us-es', ad: 'x', status: 'ACTIVE', url: 'https://go.think4ever.com/rocket/es?utm_source=reddit&utm_medium=paid_social&utm_campaign=from-rocket-reddit' }]),
+    /utm_campaign from-rocket-reddit differs from the campaign name/);
+  assert.match(line([{ campaign: 'from-rocket-reddit-us-es', ad: 'x', status: 'ACTIVE', url: 'https://go.think4ever.com/rocket' }]), /no utm_campaign; utm_source or utm_medium missing/);
+
+  t.mock.method(global, 'fetch', reddit([], { ads: { message: 'unexpected' } }));
+  const bad = await fresh().redditAds({ env: ENV, now: NOW });
+  assert.equal(total(rowsOf(bad, 'ad_clicks', 'from-rocket-reddit')), 105, 'the report is still stored');
+  assert.equal(bad.snapshots.find((s) => s.key === 'ads_urls').rows[0].available, false);
+  assert.match(line(bad.snapshots.find((s) => s.key === 'ads_urls').rows), /reddit_ads tracking: not read \(Reddit Ads ad list not recognized\)/);
 });
 
 test('the connector is reddit_ads, needs the four service variables, and its Rocket campaign is read apart from LATAM', async (t) => {
