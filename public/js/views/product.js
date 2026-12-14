@@ -159,6 +159,81 @@
     const note = `<p class="card-note">Matched by portal account inside PostHog; internal accounts excluded.${U.esc(live + check)}</p>`;
     return U.section(title, sub, U.card({ title: cardTitle, body: body + plans + note }));
   }
+  // Who is using credits (asked 2026-12-13): one row per external account with credits used in HubSpot, free or paid, of
+  // this section's campaign (the contact's utm_campaign; LATAM = no other campaign, untagged included). Only the portal
+  // user id is stored, no email or name. HubSpot is read on every sync, so unlike the PostHog part this includes today.
+  const CU = { q: '', tier: 'all' };
+  const TIER = { free: 'Free', paid: 'Paid', '': 'No plan' };
+  const CU_SHOW = 200;
+  function creditUsers() {
+    const all = ((A.S.data && A.S.data.snapshots) || []).filter((s) => s.source === 'hubspot' && /^credit_users(_\d+)?$/.test(String(s.key || '')));
+    const head = all.filter((s) => s.key === 'credit_users').sort((a, b) => String(b.pulled_at || b._at || '').localeCompare(String(a.pulled_at || a._at || '')))[0];
+    const cov = head && head.rows && head.rows[0];
+    if (!cov) return { ok: false, reason: 'Waiting for the next HubSpot sync to read which accounts have used credits.' };
+    if (cov.available !== true) return { ok: false, reason: cov.reason || 'HubSpot credits did not load.' };
+    const part = (s) => Number(String(s.key).slice(13));
+    const rows = all.filter((s) => s.key !== 'credit_users' && s.from === head.from && s.to === head.to && part(s) <= (Number(cov.parts) || 0))
+      .sort((a, b) => part(a) - part(b)).flatMap((s) => s.rows || []);
+    const key = A.S.campaign || 'latam';
+    return { ok: true, cov, key, pulled: head.pulled_at || head._at || '', rows: rows.filter((r) => A.channels.campaignKey(r.campaign) === key) };
+  }
+  function creditFiltered(list) {
+    const q = CU.q.trim().toLowerCase();
+    return list.filter((r) => (CU.tier === 'all' || (r.tier || '') === CU.tier)
+      && (!q || [r.user_id, r.plan, r.campaign, TIER[r.tier || '']].some((v) => String(v || '').toLowerCase().includes(q))));
+  }
+  function creditTable(list) {
+    const U = A.ui, f = creditFiltered(list);
+    if (!f.length) return U.empty('No account matches', list.length ? 'Change the search or the plan filter.' : 'No account of this campaign has used credits yet.', 'magnifying-glass');
+    const pill = (t) => `<span class="pill ${t === 'paid' ? 'pill-success' : t === 'free' ? 'pill-info' : 'pill-neutral'}">${TIER[t || '']}</span>`;
+    return U.table([
+      { t: 'Portal user id', f: (r) => U.esc(r.user_id || '–') },
+      { t: 'Plan', f: (r) => `${pill(r.tier)}${r.plan && r.tier !== 'free' ? ` <span class="text-muted">${U.esc(r.plan)}</span>` : ''}` },
+      { t: 'Credits used', num: 1, f: (r) => U.fmt(r.used) },
+      { t: 'Credits left', num: 1, f: (r) => (r.remaining == null ? '–' : U.fmt(r.remaining)) },
+      { t: 'Last credit use', f: (r) => (r.last_used ? U.esc(U.dshort(r.last_used)) : '–') },
+      { t: 'Signed up', f: (r) => (r.signed_up ? U.esc(U.dshort(r.signed_up)) : '–') },
+      { t: 'Campaign', f: (r) => (r.campaign ? U.esc(r.campaign) : '<span class="text-muted">No UTM</span>') },
+    ], f.slice(0, CU_SHOW)) + (f.length > CU_SHOW ? `<p class="card-note">Showing the ${CU_SHOW} most recent of ${U.fmt(f.length)}. The CSV has all of them.</p>` : '');
+  }
+  function creditSection(name) {
+    const U = A.ui, P = A.productUsage, cu = creditUsers();
+    const title = `Who is using credits · ${name}`;
+    const sub = 'HubSpot t4e_* properties written by the portal · free and paid accounts · read on every HubSpot sync, today included';
+    if (!cu.ok) return U.section(title, sub, U.card({ title: 'Accounts using credits', body: U.empty('No data yet', U.esc(cu.reason), 'coins') }));
+    const list = cu.rows, today = P.addDays(P.bogotaYesterday(), 1), weekAgo = P.addDays(today, -6);
+    const free = list.filter((r) => r.tier === 'free').length, paid = list.filter((r) => r.tier === 'paid').length, none = list.length - free - paid;
+    const used = list.reduce((n, r) => n + (Number(r.used) || 0), 0);
+    const week = list.filter((r) => r.last_used && r.last_used >= weekAgo).length, onDay = list.filter((r) => r.last_used === today).length;
+    const kpis = [
+      kpi('Accounts using credits', list.length, `${U.fmt(free)} on the free plan · ${U.fmt(paid)} paid${none ? ` · ${U.fmt(none)} with no active plan` : ''}.`),
+      kpi('Credits used', used, list.length ? `${U.fmt(Math.round(used / list.length))} per account on average.` : 'No account of this campaign has used credits yet.'),
+      kpi('Used credits in the last 7 days', week, `${U.fmt(onDay)} used credits today (${U.dshort(today)}).`),
+    ];
+    const tools = `<div class="cu-tools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <input type="search" class="cu-q" placeholder="Search user id, plan, campaign" value="${U.esc(CU.q)}" aria-label="Search accounts using credits" style="min-width:240px">
+      <select class="cu-tier" aria-label="Plan">${['all', 'free', 'paid', ''].map((t) => `<option value="${t}"${CU.tier === t ? ' selected' : ''}>${t === 'all' ? 'Every plan' : TIER[t]}</option>`).join('')}</select>
+      <button type="button" class="btn btn-secondary btn-sm cu-csv">${U.icon('download')} CSV</button></div>`;
+    const note = `<p class="card-note">One row per account with at least one credit used (t4e_credits_used), most recent use first. Only the portal user id is stored here, no email or name: look it up in the portal or in HubSpot (t4e_user_id). Campaign = the contact's utm_campaign in HubSpot. Internal and test accounts are left out. Last HubSpot sync ${U.esc(U.stamp(cu.pulled))}.${cu.cov.truncated ? ' <b>Partial: the contact limit was reached.</b>' : ''}</p>`;
+    return U.section(title, sub, `<div class="grid-3">${kpis.join('')}</div>`
+      + U.card({ cls: 'credit-users', title: `${U.fmt(list.length)} accounts`, sub: 'Free and paid, newest credit use first', body: `${tools}<div class="cu-table">${creditTable(list)}</div>${note}` }));
+  }
+  function mount(el) {
+    const box = el.querySelector('.cu-table');
+    if (!box) return;
+    const cu = creditUsers();
+    if (!cu.ok) return;
+    const q = el.querySelector('.cu-q'), tier = el.querySelector('.cu-tier'), csv = el.querySelector('.cu-csv');
+    const redraw = () => { box.innerHTML = creditTable(cu.rows); };
+    if (q) q.addEventListener('input', () => { CU.q = q.value; redraw(); });
+    if (tier) tier.addEventListener('change', () => { CU.tier = tier.value; redraw(); });
+    if (csv) csv.addEventListener('click', () => {
+      const cell = (v) => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const head = ['user_id', 'plan_tier', 'plan', 'credits_used', 'credits_left', 'last_credit_use', 'signed_up', 'utm_campaign'];
+      const lines = creditFiltered(cu.rows).map((r) => [r.user_id, TIER[r.tier || ''], r.plan, r.used, r.remaining, r.last_used, r.signed_up, r.campaign].map(cell).join(','));
+      A.ui.download(`credit-users-${cu.key}-${A.ui.today()}.csv`, [head.join(','), ...lines].join('\n'));
+    });
+  }
   // The section's campaign (router: #rocket/product…). split = the rows carry the first-touch campaign.
   function campaignScope(data) {
     const CH = A.channels, key = A.S.campaign || 'latam', c = CH.campaign(key) || CH.campaign('latam');
@@ -207,6 +282,7 @@
     if (!data.ok && data.missing) data = fromApi(cutoffWanted);
     if (!data.ok) {
       return U.section('Product usage', 'PostHog · unique portal accounts · America/Bogota', U.card({ title: 'Product usage', body: U.empty('No data yet', U.esc(data.reason), 'chart-line') }))
+        + creditSection((A.channels.campaign(A.S.campaign || 'latam') || A.channels.campaign('latam')).name)
         + plansSection(hp)
         + U.section('Waiting on Product', 'Shown as no data, never as zero.', `<div class="grid-2">${later(null, cutoffWanted, hp.ok).join('')}</div>`);
     }
@@ -256,10 +332,13 @@
     const scopeNote = `<p class="card-note">${U.esc(scope.note)} This page closes on ${U.esc(U.dshort(cutoff))}, the last complete day in Bogotá; Overview and the campaign tables also count today.</p>`;
     return U.section(`Product usage · ${scope.name}`, 'PostHog · unique portal accounts and distinct projects · separate from the acquisition funnel', header + scopeNote + `<div class="grid-3">${kpis.join('')}</div>`)
       + paidSection(data, cutoff, hp)
+      + creditSection(scope.name)
       + plansSection(hp)
       + U.section('Daily trend', 'Last 14 consolidated days. Units differ per column; nothing is added across them.', U.card({ title: 'Daily activity and projects', body: trend }))
       + U.section('Cohorts by account creation day', '7-day activation = first project_created on day 0 to 6 after account_created.', U.card({ title: 'Activation cohorts', body: cohorts + note }))
       + U.section('Waiting on Product', 'Shown as no data, never as zero.', `<div class="grid-2">${later(data, cutoff, hp.ok).join('')}</div>`);
   }
-  A.views.product = { title: 'Product usage', render, mount() {} };
+  A.views.product = { title: 'Product usage', render, mount };
+  // For tests.
+  A.productCredits = { creditUsers, creditFiltered, CU };
 })(window.App);

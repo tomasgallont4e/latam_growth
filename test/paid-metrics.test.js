@@ -1657,6 +1657,74 @@ test('HubSpot sync reads the t4e_ plan and credit properties into an aggregate w
   assert.doesNotMatch(JSON.stringify(snap), /ana@cliente|"id"/);
 });
 
+test('HubSpot sync stores who used credits: portal user id, plan, credits and campaign, never email or name (2026-12-13)', async (t) => {
+  env(t, { HUBSPOT_TOKEN: 'test-token' });
+  const { connectors } = require('../lib/connectors');
+  t.mock.method(global, 'fetch', async (url, opts = {}) => {
+    if (!String(url).includes('/crm/v3/objects/contacts/search')) return response({});
+    const body = JSON.parse(opts.body);
+    if (JSON.stringify(body.filterGroups || []).includes('t4e_dn_origin') || !body.properties.includes('t4e_plan_name')) return response({ results: [] });
+    assert.ok(body.properties.includes('t4e_user_id'));
+    const c = (id, props) => ({ id, properties: { email: `${id}@cliente.co`, firstname: 'Ana', ...props } });
+    return response({ results: [
+      c('1', { t4e_user_id: '3115', t4e_plan: 'think-free', t4e_plan_name: 'Think Free', t4e_credits_used: '13', t4e_credits_remaining: '487', t4e_last_credit_used_at: '2026-11-12T15:00:00Z', t4e_signup_at: '2026-11-12T14:00:00Z', utm_campaign: 'launch_meta_mx_202612' }),
+      c('2', { t4e_user_id: '900', t4e_plan_name: 'Builder', t4e_subscription_status: 'active', t4e_credits_used: '200', t4e_last_credit_used_at: '2026-11-13T12:00:00Z', utm_campaign: 'from-rocket-search-en' }),
+      c('3', { t4e_user_id: '901', t4e_plan_name: 'Think Free', t4e_credits_used: '0' }),
+      { id: '4', properties: { email: 'qa@think4ever.com', t4e_user_id: '1', t4e_plan_name: 'Builder', t4e_credits_used: '500' } },
+    ] });
+  });
+  const load = await connectors.hubspot();
+  const head = load.snapshots.find((s) => s.key === 'credit_users');
+  assert.deepEqual(head.rows[0], { available: true, accounts: 2, parts: 1, truncated: false });
+  const rows = load.snapshots.find((s) => s.key === 'credit_users_1').rows;
+  assert.deepEqual(rows.map((r) => [r.user_id, r.tier, r.used, r.campaign]), [['900', 'paid', 200, 'from-rocket-search-en'], ['3115', 'free', 13, 'launch_meta_mx_202612']]);
+  assert.equal(rows[1].signed_up, '2026-11-12');
+  assert.doesNotMatch(JSON.stringify(load.snapshots.filter((s) => /^credit_users/.test(s.key))), /cliente\.co|Ana|think4ever/);
+});
+
+test('Product usage lists who is using credits for the section campaign, free and paid, with search and plan filter', () => {
+  const A = dashboard();
+  A.testLoad('productUsage.js');
+  A.testLoad('views/product.js');
+  const users = A.productUsage.creditUsers([
+    { user_id: '3115', code: 'think-free', plan: 'Think Free', used: 13, remaining: 487, last_used: '2026-11-12', signed_up: '2026-11-12', campaign: 'launch_meta_mx_202612' },
+    { user_id: '900', plan: 'Builder', status: 'active', used: 200, last_used: '2026-11-13', campaign: 'from-rocket-search-en' },
+    { user_id: '77', plan: 'Think Free', used: 5, last_used: '2026-11-01' },
+  ], '2026-11-13');
+  const at = { from: '2026-10-01', to: '2026-11-13', pulled_at: '2026-11-13T12:00:00Z' };
+  A.S.data.snapshots.push({ source: 'hubspot', key: 'credit_users', ...at, rows: [{ available: true, accounts: 3, parts: 1 }] },
+    { source: 'hubspot', key: 'credit_users_1', ...at, rows: users },
+    // A part left from an earlier, longer list is never read.
+    { source: 'hubspot', key: 'credit_users_2', ...at, rows: [{ user_id: 'stale', tier: 'free', used: 1, campaign: '' }] });
+  A.S.campaign = 'latam';
+  let html = A.views.product.render();
+  assert.match(html, /Who is using credits · LATAM/);
+  assert.match(html, />3115</);
+  assert.match(html, />77</, 'untagged accounts are LATAM');
+  assert.doesNotMatch(html, />900</, 'the Rocket account is not in LATAM');
+  assert.doesNotMatch(html, /stale/);
+  assert.match(html, /2 on the free plan · 0 paid/);
+  A.S.campaign = 'rocket';
+  html = A.views.product.render();
+  assert.match(html, />900</);
+  assert.match(html, /pill-success">Paid/);
+  assert.doesNotMatch(html, />3115</);
+  A.S.campaign = 'latam';
+  A.productCredits.CU.q = '3115';
+  assert.deepEqual(A.productCredits.creditFiltered(A.productCredits.creditUsers().rows).map((r) => r.user_id), ['3115']);
+  A.productCredits.CU.q = ''; A.productCredits.CU.tier = 'paid';
+  assert.equal(A.productCredits.creditFiltered(A.productCredits.creditUsers().rows).length, 0);
+  A.productCredits.CU.tier = 'all';
+});
+
+test('Who is using credits waits for HubSpot instead of showing zero', () => {
+  const A = dashboard();
+  A.testLoad('productUsage.js');
+  A.testLoad('views/product.js');
+  A.S.campaign = 'latam';
+  assert.match(A.views.product.render(), /Who is using credits[\s\S]*Waiting for the next HubSpot sync to read which accounts have used credits/);
+});
+
 test('HubSpot plan and credits search retries once after the per-second limit', async (t) => {
   env(t, { HUBSPOT_TOKEN: 'test-token' });
   const { connectors } = require('../lib/connectors');
