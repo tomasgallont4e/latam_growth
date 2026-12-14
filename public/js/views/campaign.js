@@ -569,23 +569,27 @@
         { t: 'Not approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => a.approval && a.approval !== 'APPROVED').length; return n ? U.pill('warning', String(n)) : '0'; } },
       ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Live and approved = live and approved by Google (approved or approved limited); with 0 the campaign shows no ad. Not approved counts every ad, live or paused. Paused ads that Google rejected or that open an old /start/{language} page are old ads and are left out. Budgets in US dollars at the conversion used for spend.</p>' });
 
-    // Each ad with its sessions and accounts (utm_content of its final URL).
-    const contentOf = (a) => { const m = String((a.final_urls || [])[0] || '').match(/[?&]utm_content=([^&#]+)/); return m ? decodeURIComponent(m[1]) : null; };
-    const sessByContent = group(rSess.filter((r) => P.platform(r.source, r.medium) === 'google_ads'), (r) => r.content, (r) => r.sessions);
-    const accByContent = group((rAcc || []).filter(isGoogleAds), (r) => r.content, (r) => r.people);
-    const adRows = ads.map((a) => { const content = contentOf(a); return { ...a, content, isLive: live(a), brandWords: namesBrand(a), sessions: content ? sessByContent.get(content) || 0 : null, accounts: content && rAcc ? accByContent.get(content) || 0 : null }; })
+    // Each ad with its sessions and accounts, by the utm_campaign and utm_content of the URL it opens (final URL + the nearest
+    // final URL suffix: ad, ad group, campaign, account), so campaigns that share a utm_content (search_01) stay apart.
+    const acct = ((latestSnap('ads_config_account') || {}).rows || [])[0] || {}, campOf = new Map(((cfg && cfg.rows) || []).map((x) => [x.campaign_id, x]));
+    const adUtm = (a) => { const s = a.final_url_suffix || a.ad_group_final_url_suffix || (campOf.get(a.campaign_id) || {}).final_url_suffix || acct.final_url_suffix || '', f = String((a.final_urls || [])[0] || ''); let u = null; try { u = new URL(f + (s ? (f.includes('?') ? '&' : '?') + s : '')); } catch (e) { u = null; } return { campaign: (u && u.searchParams.get('utm_campaign')) || a.campaign, content: (u && u.searchParams.get('utm_content')) || null }; };
+    const adKey = (campaign, content) => `${String(campaign || '').trim().toLowerCase()}|${!content || /^\(not set\)$/i.test(String(content).trim()) ? '' : String(content).trim()}`;
+    const sessByAd = group(rSess.filter((r) => P.platform(r.source, r.medium) === 'google_ads'), (r) => adKey(r.campaign, r.content), (r) => r.sessions);
+    const accByAd = group((rAcc || []).filter(isGoogleAds), (r) => adKey(r.campaign, r.content), (r) => r.people);
+    // An ad with no utm_content: only a live one gets its campaign's visits and accounts that came with no utm_content.
+    const adRows = ads.map((a) => { const u = adUtm(a), isLive = live(a), k = adKey(u.campaign, u.content), counted = !!u.content || isLive; return { ...a, content: u.content, isLive, brandWords: namesBrand(a), sessions: counted ? sessByAd.get(k) || 0 : null, accounts: counted && rAcc ? accByAd.get(k) || 0 : null }; })
       .sort((x, y) => (y.isLive - x.isLive) || ((y.sessions || 0) - (x.sessions || 0)) || String(x.ad_group).localeCompare(String(y.ad_group)));
     const state = (a) => (a.isLive ? U.pill('success', 'Live') : a.ad_group_status !== 'ENABLED' ? U.pill('neutral', 'Group paused') : U.pill('neutral', 'Ad paused'));
-    out.ads = U.card({ title: 'Ads · Google Search', sub: ads.length ? `${U.fmt(adRows.filter((a) => a.isLive).length)} live of ${U.fmt(ads.length)} · sessions (GA4) and accounts (PostHog) by the ad's utm_content · ${win}` : '', right: U.srcPill('google_ads', 'configuration'),
+    out.ads = U.card({ title: 'Ads · Google Search', sub: ads.length ? `${U.fmt(adRows.filter((a) => a.isLive).length)} live of ${U.fmt(ads.length)} · sessions (GA4) and accounts (PostHog) by the ad's utm_campaign and utm_content · ${win}` : '', right: U.srcPill('google_ads', 'configuration'),
       body: !ads.length ? U.empty(`No ${c.name} ads in Google Ads`, cfg ? '' : 'The configuration is read at every Google Ads sync.') : U.table([
         { t: 'Ad group', f: (a) => U.esc(a.ad_group || '–') },
-        { t: 'Ad (utm_content)', f: (a) => (a.content ? `<code>${U.esc(a.content)}</code>` : '<span class="text-muted">No utm_content</span>') },
+        { t: 'Ad (utm_content)', f: (a) => (a.content ? `<code>${U.esc(a.content)}</code>` : a.isLive ? U.pill('warning', 'No utm_content') : '<span class="text-muted">No utm_content</span>') },
         { t: 'State', f: state },
-        ...(latam ? [] : [{ t: `Names ${c.name}`, f: (a) => (a.brandWords ? U.pill('warning', 'Yes') : '<span class="text-muted">No</span>') }]),
+        ...(latam || c.key === 'global' ? [] : [{ t: `Names ${c.name}`, f: (a) => (a.brandWords ? U.pill('warning', 'Yes') : '<span class="text-muted">No</span>') }]),
         { t: 'Review', f: (a) => words(a.approval) },
         { t: 'Sessions', num: 1, f: (a) => (a.sessions == null || !utmSnap ? '–' : U.fmt(a.sessions)) },
         { t: 'Accounts', num: 1, f: (a) => (a.accounts == null ? '–' : U.fmt(a.accounts)) },
-      ], adRows) + (latam ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
+      ], adRows) + (adRows.some((a) => a.isLive && !a.content) ? '<p class="card-note">No utm_content = the URL the ad opens has utm_campaign but no utm_content, so its visits and accounts can only be told apart by campaign: a live ad without it shows its campaign\'s visits and accounts that came with no utm_content. Add utm_content to the ad\'s final URL in Google Ads to count each ad on its own.</p>' : '') + (latam || c.key === 'global' ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
 
     // LinkedIn Ads of the campaign: every <campaign> LinkedIn Ads campaign in the dates, with the post it boosts
     // (lib/connectors.js <key>_boosts joined with the 'linkedin' posts snapshot). A boost made from the page is a campaign
