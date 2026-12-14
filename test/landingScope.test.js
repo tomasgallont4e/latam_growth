@@ -128,6 +128,22 @@ test('sign-up attempts by origin count GA4 Google clicks and emails against the 
   assert.match(landing, cells('50', 2, 0, 0, A.ui.pct(2 / 50)));
 });
 
+// 2026-12-14, "la parte de google en rocket tiene sentido?": Rocket's google row read 186.8% because the steps of organic
+// Google visitors to /rocket were added to the Google Ads sessions. Steps of a visit without a UTM campaign get their own row.
+test('sign-up steps of Google search visits (no UTM campaign) are not added to the Google Ads row', () => {
+  const A = dashboard();
+  fixture(A);
+  const snap = (key) => A.S.data.snapshots.find((x) => x.source === 'ga4' && x.key === key);
+  snap('inapp_signup').rows.push(ev('google_clicked', 'google', '/rocket', 'from-rocket-search-en', 2), ev('google_clicked', 'google', '/rocket', '(organic)', 5),
+    ev('signup_submitted', 'google', '/rocket', '(organic)', 1));
+  snap('utm_attribution').rows.push(ga('/rocket', 'google', 'cpc', 'from-rocket-search-en', 4), ga('/rocket', 'google', 'organic', '(organic)', 9));
+  const rows = A.signupAttempts('rocket', FROM, TO).rows;
+  const by = Object.fromEntries(rows.map((r) => [r.source, [r.sessions, r.google, r.email, r.done]]));
+  deepEqual(by.google, [4, 2, 0, 0]);
+  deepEqual(by['google (no UTM)'], [0, 5, 1, 0]);
+  assert.match(rocketTabs(A), /google \(no UTM\) = from a Google search result, not an ad/);
+});
+
 test('until GA4 sends the entry page and campaign, the attempts card waits instead of mixing Rocket and LATAM', () => {
   const A = dashboard();
   fixture(A, false);

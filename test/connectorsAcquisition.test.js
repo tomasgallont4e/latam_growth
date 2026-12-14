@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { accountUtmKey, utmAttributionSnapshots } = require('../lib/connectors');
+const { accountUtmKey, utmAttributionSnapshots, utmAttributionRollup } = require('../lib/connectors');
 
 const channels = require('../public/js/channels');
 
@@ -88,4 +88,29 @@ test('a failed or empty UTM attribution report stores no rows and says whether i
   assert.deepEqual(failed[0].rows, []);
   assert.equal(failed[1].rows[0].available, false);
   assert.equal(utmAttributionSnapshots('2026-10-01', '2026-11-17', [], false).at(-1).rows[0].available, true);
+});
+
+// 2026-12-14: GA4 gave one row per entry URL with its query string (fbclid, gclid) and per city, so the 5,000 rows kept
+// held only the last 2 or 3 days. The rows are added up by day, UTM and entry path before the cap.
+test('UTM attribution rows are added up by day, UTM and entry path, without the query string or the city', () => {
+  const v = (date, campaign, landing_page, city, sessions) => ({ date, source: 'an', medium: 'paid_social', campaign, content: 'feed_01',
+    landing_page, city, sessions, engaged_sessions: 1, key_events: 0, duration_seconds: 10 * sessions, engagement_seconds: 5 });
+  const rolled = utmAttributionRollup([
+    v('2026-12-13', 'from-rocket-meta', '/rocket?fbclid=AAA', 'Lahore', 1),
+    v('2026-12-13', 'from-rocket-meta', '/rocket?fbclid=BBB', 'Karachi', 2),
+    v('2026-12-14', 'from-rocket-meta', '/rocket?fbclid=CCC', 'Lahore', 1),
+    v('2026-12-13', 'launch_meta_co_202612', '/es/start?fbclid=DDD', 'Bogota', 4),
+    v('2026-12-13', 'from-rocket-meta', '', '(not set)', 1),
+  ]);
+  assert.deepEqual(rolled.map((r) => `${r.date} ${r.campaign} ${r.landing_page} ${r.sessions}`), [
+    '2026-12-14 from-rocket-meta /rocket 1',
+    '2026-12-13 launch_meta_co_202612 /es/start 4',
+    '2026-12-13 from-rocket-meta /rocket 3',
+    '2026-12-13 from-rocket-meta (not set) 1',
+  ]);
+  const rocket13 = rolled.find((r) => r.date === '2026-12-13' && r.landing_page === '/rocket');
+  assert.equal(rocket13.engaged_sessions, 2);
+  assert.equal(rocket13.duration_seconds, 30);
+  assert.equal(rocket13.engagement_seconds, 10);
+  assert.ok(rolled.every((r) => !('city' in r)), 'the city is not stored');
 });

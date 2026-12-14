@@ -76,11 +76,12 @@ test('GA4: Global launch rows before 6:00 pm on Dec 13 are left out of sessions,
   const load = await connectors.ga4();
 
   const utmRows = load.snapshots.filter((s) => /^utm_attribution(_\d+)?$/.test(s.key)).flatMap((s) => s.rows);
+  // Newest day first, then by sessions (2026-12-14: rows are added up by day, UTM and entry page).
   assert.deepEqual(utmRows.map((r) => `${r.date} ${r.landing_page} ${r.sessions}`), [
-    '2026-12-13 /de/start 6', '2026-12-14 /start 2', '2026-12-13 /rocket 7', '2026-12-13 /es/start 3',
+    '2026-12-14 /start 2', '2026-12-13 /rocket 7', '2026-12-13 /de/start 6', '2026-12-13 /es/start 3',
   ]);
   assert.ok(utmRows.every((r) => !('global' in r)), 'no helper field is stored');
-  assert.equal(utmRows[0].duration_seconds, 360);
+  assert.equal(utmRows.find((r) => r.landing_page === '/de/start').duration_seconds, 360);
 
   const geo = Object.fromEntries(load.metrics.filter((r) => r.metric === 'ga_campaign_geo_sessions').map((r) => [r.dim_value, r.value]));
   assert.deepEqual(geo, { 'latam|Colombia': 3, 'global|Germany': 6 });

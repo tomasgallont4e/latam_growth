@@ -245,15 +245,19 @@
     const pair = (s, c) => `${String(s || '').trim().toLowerCase()}|${String(c || '').trim().toLowerCase()}`;
     const testPairs = new Set(S.exInt ? D.utmRows().filter((r) => CH.isTest({ source: r.source, medium: r.medium, campaign: r.campaign })).map((r) => pair(r.source, r.campaign)) : []);
     const by = new Map();
-    const row = (src) => {
+    // A step of a visit without a UTM campaign (a Google search result, a link) goes to its own row, "google (no UTM)":
+    // the sessions column counts only visits with a UTM campaign, so before 2026-12-14 Rocket's "google" row added the
+    // organic Google visitors' steps to the Google Ads sessions.
+    const row = (src, untagged = false) => {
       const raw = String(src || '').trim().toLowerCase();
-      const k = !raw || /^\((not set|direct|none)\)$/.test(raw) ? '(no UTM)' : raw;
+      const none = !raw || /^\((not set|direct|none)\)$/.test(raw);
+      const k = none ? '(no UTM)' : untagged ? `${raw} (no UTM)` : raw;
       if (!by.has(k)) by.set(k, { source: k, sessions: 0, google: 0, email: 0, done: 0 });
       return by.get(k);
     };
     for (const r of steps) {
       if (r.date < from || r.date > to || !ATTEMPT[r.event] || !P.ga(r.campaign, r.landing) || isTest(r.source, '', r.campaign) || testPairs.has(pair(r.source, r.campaign))) continue;
-      row(r.source)[ATTEMPT[r.event]] += Number(r.users) || 0;
+      row(r.source, !tagged(r.campaign))[ATTEMPT[r.event]] += Number(r.users) || 0;
     }
     for (const r of D.utmRows(from, to)) {
       if (!tagged(r.campaign) || !P.ga(r.campaign, r.landing_page) || isTest(r.source, r.medium, r.campaign)) continue;
@@ -281,7 +285,7 @@
       { t: 'Email code confirmed', num: 1, f: (r) => U.fmt(r.done) },
       { t: 'Tried ÷ sessions', num: 1, f: (r) => (r.sessions ? U.pct(tried(r) / r.sessions) : '–') },
     ], rows, (r) => (r.sessions >= 100 && !tried(r) ? 'watch-row' : '')))
-      + `<p class="card-note">People per day, added up across days: someone who comes back another day counts twice. Continue with Google = tapped the Google button (Google then opens its own sign-in, which it can refuse inside the Instagram and Facebook in-app browsers). Email sent = submitted the email form. Email code confirmed = entered the 6-digit code. Origin = the GA4 session source (utm_source): ig Instagram, fb Facebook, an Audience Network, th Threads. Sessions count only visits with a UTM campaign${S.exInt ? ', tests excluded' : ''}. (no UTM) = sign-up steps from visits without a UTM campaign. Amber = 100 sessions or more and nobody tried.${got.completeFrom ? ` GA4 returned more sign-up rows than the dashboard keeps: the steps are complete from ${U.dshort(got.completeFrom)}, so pick dates from then to compare them with sessions.` : ''}${got.rows.length > rows.length ? ` ${U.fmt(rows.length)} of ${U.fmt(got.rows.length)} origins: the rest had a few sessions and no try.` : ''}</p>` });
+      + `<p class="card-note">People per day, added up across days: someone who comes back another day counts twice. Continue with Google = tapped the Google button (Google then opens its own sign-in, which it can refuse inside the Instagram and Facebook in-app browsers). Email sent = submitted the email form. Email code confirmed = entered the 6-digit code. Origin = the GA4 session source (utm_source): ig Instagram, fb Facebook, an Audience Network, th Threads. Sessions count only visits with a UTM campaign${S.exInt ? ', tests excluded' : ''}. (no UTM) = sign-up steps from visits without a UTM campaign; google (no UTM) = from a Google search result, not an ad. Amber = 100 sessions or more and nobody tried.${got.completeFrom ? ` GA4 returned more sign-up rows than the dashboard keeps: the steps are complete from ${U.dshort(got.completeFrom)}, so pick dates from then to compare them with sessions.` : ''}${got.rows.length > rows.length ? ` ${U.fmt(rows.length)} of ${U.fmt(got.rows.length)} origins: the rest had a few sessions and no try.` : ''}</p>` });
   }
   // Each card on its own, for the campaign tabs (views/campaign.js): Landing shows app and campaigns, Conversion attempts.
   A.landingCards = { app: appCard, campaigns: campaignsCard, attempts: attemptsCard };
