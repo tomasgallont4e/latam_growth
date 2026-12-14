@@ -152,19 +152,29 @@ test('page analytics owns only its own facts in the linkedin source', async (t) 
   assert.equal(load.metrics.find((r) => r.metric === 'followers').value, 120);
 });
 
-test('ingest clears only the prefixes a connector owns', async (t) => {
+test('ingest clears only the prefixes a connector owns, after writing the new facts', async (t) => {
   const store = require('../lib/store');
   const ingest = require('../lib/ingest');
-  const removed = [];
-  t.mock.method(store, 'removePrefix', async (kind, prefix) => { removed.push(`${kind}:${prefix}`); });
-  t.mock.method(store, 'upsert', async () => {});
+  const stored = {
+    metric: ['linkedin|post_impressions|2026-12-01||', 'linkedin|post_impressions|2026-12-02||', 'linkedin|followers|2026-12-01||', 'linkedin_ads|ad_spend|2026-12-01|campaign|A'],
+    snapshot: ['linkedin|posts|2026-10-01|2026-12-01', 'linkedin|locations|2026-10-01|2026-12-01', 'linkedin_ads|ads|2026-10-01|2026-12-01'],
+  };
+  const steps = [];
+  t.mock.method(store, 'keys', async (kind, prefix) => stored[kind].filter((k) => k.startsWith(prefix)));
+  t.mock.method(store, 'removeKeys', async (kind, keys) => { steps.push(`remove ${kind}: ${keys.join(', ')}`); });
+  t.mock.method(store, 'upsert', async (kind, k) => { if (kind === 'metric' || kind === 'snapshot') steps.push(`write ${kind}: ${k}`); });
   t.mock.method(store, 'list', async () => []);
-  await ingest({ source: 'linkedin', metrics: [], snapshots: [], owns: { metrics: ['post_', 'bad prefix|'], snapshots: ['posts'] } }, 'connector');
-  assert.deepEqual(removed, ['metric:linkedin|post_', 'snapshot:linkedin|posts']);
-  removed.length = 0;
+  await ingest({ source: 'linkedin', metrics: [{ metric: 'post_impressions', date: '2026-12-02', value: 5 }], snapshots: [{ key: 'posts', from: '2026-10-01', to: '2026-12-02', rows: [] }], owns: { metrics: ['post_', 'bad prefix|'], snapshots: ['posts'] } }, 'connector');
+  assert.deepEqual(steps, [
+    'write metric: linkedin|post_impressions|2026-12-02||',
+    'write snapshot: linkedin|posts|2026-10-01|2026-12-02',
+    'remove metric: linkedin|post_impressions|2026-12-01||',
+    'remove snapshot: linkedin|posts|2026-10-01|2026-12-01',
+  ], 'the new facts first, then only the stale ones of the owned prefixes; followers and locations stay');
+  steps.length = 0;
   await ingest({ source: 'linkedin_ads', metrics: [], snapshots: [] }, 'connector');
-  assert.deepEqual(removed, ['metric:linkedin_ads|', 'snapshot:linkedin_ads|']);
-  removed.length = 0;
+  assert.deepEqual(steps, ['remove metric: linkedin_ads|ad_spend|2026-12-01|campaign|A', 'remove snapshot: linkedin_ads|ads|2026-10-01|2026-12-01']);
+  steps.length = 0;
   await ingest({ source: 'linkedin', metrics: [], owns: { metrics: ['post_'], snapshots: [] } }, 'csv');
-  assert.deepEqual(removed, []);
+  assert.deepEqual(steps, []);
 });

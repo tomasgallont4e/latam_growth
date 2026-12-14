@@ -432,12 +432,11 @@
     if (!rows.length) return '';
     const read = rows.filter((r) => r.read).length;
     const inRange = (metric, id) => (D.has('meta', metric) ? D.sum('meta', metric, (r) => r.dim_value === id) : null);
+    const why = (r) => { const hint = (ACCESS_HINT.find(([re]) => re.test(r.reason || '')) || [])[1]; return `<br><small class="text-muted">${U.esc(hint || '')} ${U.esc(r.reason || '')}</small>`; };
     const status = (r) => {
-      if (!r.read) {
-        const hint = (ACCESS_HINT.find(([re]) => re.test(r.reason || '')) || [])[1];
-        return `<span class="pill pill-error">No access</span><br><small class="text-muted">${U.esc(hint || '')} ${U.esc(r.reason || '')}</small>`;
-      }
-      return r.reason ? `Read, in part<br><small class="text-muted">${U.esc(r.reason)}</small>` : 'Read';
+      if (!r.read) return `<span class="pill pill-error">No access</span>${why(r)}`;
+      if (!r.reason) return '<span class="pill pill-success">Read</span>';
+      return `<span class="pill pill-warning">${r.views != null || r.reach != null ? 'In part' : 'Followers only'}</span>${why(r)}`;
     };
     const table = U.table([
       { t: 'Account', f: (r) => `${U.esc(r.platform)} · <b>${U.esc(r.name)}</b>${r.username && r.username !== r.name ? ` <small class="text-muted">@${U.esc(r.username)}</small>` : ''}` },
