@@ -160,8 +160,8 @@
     return U.section(title, sub, U.card({ title: cardTitle, body: body + plans + note }));
   }
   // Who is using credits (asked 2026-12-13): one row per external account with credits used in HubSpot, free or paid, of
-  // this section's campaign (the contact's utm_campaign; LATAM = no other campaign, untagged included). Only the portal
-  // user id is stored, no email or name. HubSpot is read on every sync, so unlike the PostHog part this includes today.
+  // this section's campaign (the contact's utm_campaign; LATAM = no other campaign, untagged included), with the portal
+  // user id and the email (asked the same day). HubSpot is read on every sync, so unlike the PostHog part this includes today.
   const CU = { q: '', tier: 'all' };
   const TIER = { free: 'Free', paid: 'Paid', '': 'No plan' };
   const CU_SHOW = 200;
@@ -180,13 +180,14 @@
   function creditFiltered(list) {
     const q = CU.q.trim().toLowerCase();
     return list.filter((r) => (CU.tier === 'all' || (r.tier || '') === CU.tier)
-      && (!q || [r.user_id, r.plan, r.campaign, TIER[r.tier || '']].some((v) => String(v || '').toLowerCase().includes(q))));
+      && (!q || [r.user_id, r.email, r.plan, r.campaign, TIER[r.tier || '']].some((v) => String(v || '').toLowerCase().includes(q))));
   }
   function creditTable(list) {
     const U = A.ui, f = creditFiltered(list);
     if (!f.length) return U.empty('No account matches', list.length ? 'Change the search or the plan filter.' : 'No account of this campaign has used credits yet.', 'magnifying-glass');
     const pill = (t) => `<span class="pill ${t === 'paid' ? 'pill-success' : t === 'free' ? 'pill-info' : 'pill-neutral'}">${TIER[t || '']}</span>`;
     return U.table([
+      { t: 'Email', f: (r) => (r.email ? U.esc(r.email) : '<span class="text-muted">No email</span>') },
       { t: 'Portal user id', f: (r) => U.esc(r.user_id || '–') },
       { t: 'Plan', f: (r) => `${pill(r.tier)}${r.plan && r.tier !== 'free' ? ` <span class="text-muted">${U.esc(r.plan)}</span>` : ''}` },
       { t: 'Credits used', num: 1, f: (r) => U.fmt(r.used) },
@@ -211,10 +212,10 @@
       kpi('Used credits in the last 7 days', week, `${U.fmt(onDay)} used credits today (${U.dshort(today)}).`),
     ];
     const tools = `<div class="cu-tools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-      <input type="search" class="cu-q" placeholder="Search user id, plan, campaign" value="${U.esc(CU.q)}" aria-label="Search accounts using credits" style="min-width:240px">
+      <input type="search" class="cu-q" placeholder="Search email, user id, plan, campaign" value="${U.esc(CU.q)}" aria-label="Search accounts using credits" style="min-width:240px">
       <select class="cu-tier" aria-label="Plan">${['all', 'free', 'paid', ''].map((t) => `<option value="${t}"${CU.tier === t ? ' selected' : ''}>${t === 'all' ? 'Every plan' : TIER[t]}</option>`).join('')}</select>
       <button type="button" class="btn btn-secondary btn-sm cu-csv">${U.icon('download')} CSV</button></div>`;
-    const note = `<p class="card-note">One row per account with at least one credit used (t4e_credits_used), most recent use first. Only the portal user id is stored here, no email or name: look it up in the portal or in HubSpot (t4e_user_id). Campaign = the contact's utm_campaign in HubSpot. Internal and test accounts are left out. Last HubSpot sync ${U.esc(U.stamp(cu.pulled))}.${cu.cov.truncated ? ' <b>Partial: the contact limit was reached.</b>' : ''}</p>`;
+    const note = `<p class="card-note">One row per account with at least one credit used (t4e_credits_used), most recent use first. Email and portal user id as HubSpot has them (t4e_user_id); no name is stored. Campaign = the contact's utm_campaign in HubSpot. Internal and test accounts are left out. Last HubSpot sync ${U.esc(U.stamp(cu.pulled))}.${cu.cov.truncated ? ' <b>Partial: the contact limit was reached.</b>' : ''}</p>`;
     return U.section(title, sub, `<div class="grid-3">${kpis.join('')}</div>`
       + U.card({ cls: 'credit-users', title: `${U.fmt(list.length)} accounts`, sub: 'Free and paid, newest credit use first', body: `${tools}<div class="cu-table">${creditTable(list)}</div>${note}` }));
   }
@@ -229,8 +230,8 @@
     if (tier) tier.addEventListener('change', () => { CU.tier = tier.value; redraw(); });
     if (csv) csv.addEventListener('click', () => {
       const cell = (v) => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-      const head = ['user_id', 'plan_tier', 'plan', 'credits_used', 'credits_left', 'last_credit_use', 'signed_up', 'utm_campaign'];
-      const lines = creditFiltered(cu.rows).map((r) => [r.user_id, TIER[r.tier || ''], r.plan, r.used, r.remaining, r.last_used, r.signed_up, r.campaign].map(cell).join(','));
+      const head = ['email', 'user_id', 'plan_tier', 'plan', 'credits_used', 'credits_left', 'last_credit_use', 'signed_up', 'utm_campaign'];
+      const lines = creditFiltered(cu.rows).map((r) => [r.email, r.user_id, TIER[r.tier || ''], r.plan, r.used, r.remaining, r.last_used, r.signed_up, r.campaign].map(cell).join(','));
       A.ui.download(`credit-users-${cu.key}-${A.ui.today()}.csv`, [head.join(','), ...lines].join('\n'));
     });
   }

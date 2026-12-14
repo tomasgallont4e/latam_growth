@@ -1657,7 +1657,7 @@ test('HubSpot sync reads the t4e_ plan and credit properties into an aggregate w
   assert.doesNotMatch(JSON.stringify(snap), /ana@cliente|"id"/);
 });
 
-test('HubSpot sync stores who used credits: portal user id, plan, credits and campaign, never email or name (2026-12-13)', async (t) => {
+test('HubSpot sync stores who used credits: email, portal user id, plan, credits and campaign, never the name (2026-12-13)', async (t) => {
   env(t, { HUBSPOT_TOKEN: 'test-token' });
   const { connectors } = require('../lib/connectors');
   t.mock.method(global, 'fetch', async (url, opts = {}) => {
@@ -1677,9 +1677,10 @@ test('HubSpot sync stores who used credits: portal user id, plan, credits and ca
   const head = load.snapshots.find((s) => s.key === 'credit_users');
   assert.deepEqual(head.rows[0], { available: true, accounts: 2, parts: 1, truncated: false });
   const rows = load.snapshots.find((s) => s.key === 'credit_users_1').rows;
-  assert.deepEqual(rows.map((r) => [r.user_id, r.tier, r.used, r.campaign]), [['900', 'paid', 200, 'from-rocket-search-en'], ['3115', 'free', 13, 'launch_meta_mx_202612']]);
+  assert.deepEqual(rows.map((r) => [r.email, r.user_id, r.tier, r.used, r.campaign]), [['2@cliente.co', '900', 'paid', 200, 'from-rocket-search-en'], ['1@cliente.co', '3115', 'free', 13, 'launch_meta_mx_202612']]);
   assert.equal(rows[1].signed_up, '2026-11-12');
-  assert.doesNotMatch(JSON.stringify(load.snapshots.filter((s) => /^credit_users/.test(s.key))), /cliente\.co|Ana|think4ever/);
+  assert.doesNotMatch(JSON.stringify(load.snapshots.filter((s) => /^credit_users/.test(s.key))), /Ana|think4ever|"id"/);
+  assert.doesNotMatch(JSON.stringify(load.snapshots.find((s) => s.key === 'plan_credits')), /cliente\.co/, 'the aggregate still has no email');
 });
 
 test('Product usage lists who is using credits for the section campaign, free and paid, with search and plan filter', () => {
@@ -1687,7 +1688,7 @@ test('Product usage lists who is using credits for the section campaign, free an
   A.testLoad('productUsage.js');
   A.testLoad('views/product.js');
   const users = A.productUsage.creditUsers([
-    { user_id: '3115', code: 'think-free', plan: 'Think Free', used: 13, remaining: 487, last_used: '2026-11-12', signed_up: '2026-11-12', campaign: 'launch_meta_mx_202612' },
+    { user_id: '3115', email: 'Fer@Cliente.co', code: 'think-free', plan: 'Think Free', used: 13, remaining: 487, last_used: '2026-11-12', signed_up: '2026-11-12', campaign: 'launch_meta_mx_202612' },
     { user_id: '900', plan: 'Builder', status: 'active', used: 200, last_used: '2026-11-13', campaign: 'from-rocket-search-en' },
     { user_id: '77', plan: 'Think Free', used: 5, last_used: '2026-11-01' },
   ], '2026-11-13');
@@ -1700,6 +1701,7 @@ test('Product usage lists who is using credits for the section campaign, free an
   let html = A.views.product.render();
   assert.match(html, /Who is using credits · LATAM/);
   assert.match(html, />3115</);
+  assert.match(html, />fer@cliente\.co</);
   assert.match(html, />77</, 'untagged accounts are LATAM');
   assert.doesNotMatch(html, />900</, 'the Rocket account is not in LATAM');
   assert.doesNotMatch(html, /stale/);
@@ -1710,7 +1712,7 @@ test('Product usage lists who is using credits for the section campaign, free an
   assert.match(html, /pill-success">Paid/);
   assert.doesNotMatch(html, />3115</);
   A.S.campaign = 'latam';
-  A.productCredits.CU.q = '3115';
+  A.productCredits.CU.q = 'FER@';
   assert.deepEqual(A.productCredits.creditFiltered(A.productCredits.creditUsers().rows).map((r) => r.user_id), ['3115']);
   A.productCredits.CU.q = ''; A.productCredits.CU.tier = 'paid';
   assert.equal(A.productCredits.creditFiltered(A.productCredits.creditUsers().rows).length, 0);
