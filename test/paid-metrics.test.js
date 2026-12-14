@@ -1738,6 +1738,16 @@ test('The campaign map log counts the accounts using credits per section (2026-1
   assert.match(logLines(campaignMap({ snapshots: [], today: '2026-12-13' })).find((l) => /accounts using credits/.test(l)), /not read yet/);
 });
 
+test('The campaign map log lists PostHog event names of the last 30 days (2026-12-13)', () => {
+  const { campaignMap, logLines } = require('../lib/campaignMap');
+  const ev = (date, name, value) => ({ source: 'posthog', metric: 'ph_event', date, dim: 'event', dim_value: name, value });
+  const metrics = [ev('2026-12-13', 'subscription_started', 2), ev('2026-12-01', 'subscription_started', 1), ev('2026-11-01', 'old_event', 9), ev('2026-12-12', 'credits_consumed', 40)];
+  const line = logLines(campaignMap({ metrics, today: '2026-12-13' })).find((l) => /PostHog events/.test(l));
+  assert.match(line, /^campaign map 2026-11-14\.\.2026-12-13 PostHog events/);
+  assert.match(line, /credits_consumed 40, subscription_started 3/);
+  assert.doesNotMatch(line, /old_event/);
+});
+
 test('Who is using credits waits for HubSpot instead of showing zero', () => {
   const A = dashboard();
   A.testLoad('productUsage.js');
