@@ -1719,6 +1719,47 @@ test('Product usage lists who is using credits for the section campaign, free an
   A.productCredits.CU.tier = 'all';
 });
 
+test('Who is using credits marks Early Builders and filters by credits used and by Early Builders (2026-12-13)', () => {
+  const A = dashboard();
+  A.testLoad('productUsage.js');
+  A.testLoad('views/product.js');
+  const P = A.productUsage;
+  assert.equal(P.isEarlyBuilder({ tags: 'early_builders' }), true);
+  assert.equal(P.isEarlyBuilder({ tags: 'vip;early_builders' }), true);
+  assert.equal(P.isEarlyBuilder({ program: 'developer_network' }), true);
+  assert.equal(P.isEarlyBuilder({ dn_origin: 'paid_media' }), true);
+  assert.equal(P.isEarlyBuilder({ campaign: 'early_builders_co_202612' }), true);
+  assert.equal(P.isEarlyBuilder({ tags: 'not_early_builders_x', campaign: 'launch_meta_mx_202612' }), false);
+  const users = P.creditUsers([
+    { user_id: '1', email: 'eb@x.co', plan: 'Think Free', used: 2007, last_used: '2026-12-13', tags: 'early_builders', campaign: 'early_builders_co_202612' },
+    { user_id: '2', email: 'big@x.co', plan: 'Think Free', used: 900, last_used: '2026-12-12', campaign: 'launch_meta_mx_202612' },
+    { user_id: '3', email: 'small@x.co', plan: 'Think Free', used: 90, last_used: '2026-12-11', campaign: 'launch_meta_co_202612' },
+  ], '2026-12-13');
+  assert.deepEqual(users.map((r) => r.early_builder), [true, false, false]);
+  const at = { from: '2026-10-01', to: '2026-12-13', pulled_at: '2026-12-13T12:00:00Z' };
+  A.S.data.snapshots.push({ source: 'hubspot', key: 'credit_users', ...at, rows: [{ available: true, accounts: 3, parts: 1 }] },
+    { source: 'hubspot', key: 'credit_users_1', ...at, rows: users });
+  A.S.campaign = 'latam';
+  const html = A.views.product.render();
+  assert.match(html, /eb@x\.co <span class="pill pill-warning">Early Builder<\/span>/);
+  assert.match(html, /1 Early Builders/);
+  assert.match(html, /2 accounts used more than 500/);
+  assert.match(html, /More than 500 credits/);
+  assert.match(html, /Without Early Builders/);
+  const C = A.productCredits, ids = () => C.creditFiltered(C.creditUsers().rows).map((r) => r.user_id);
+  C.CU.min = 500;
+  assert.deepEqual(ids(), ['1', '2']);
+  C.CU.eb = 'exclude';
+  assert.deepEqual(ids(), ['2']);
+  C.CU.eb = 'only'; C.CU.min = 0;
+  assert.deepEqual(ids(), ['1']);
+  C.CU.eb = 'all';
+  C.CU.q = 'early builder';
+  assert.deepEqual(ids(), ['1']);
+  C.CU.q = '';
+  assert.deepEqual(ids(), ['1', '2', '3']);
+});
+
 test('The campaign map log counts the accounts using credits per section (2026-12-13)', () => {
   const { campaignMap, logLines } = require('../lib/campaignMap');
   const at = { source: 'hubspot', from: '2026-12-01', to: '2026-12-13', pulled_at: '2026-12-13T23:00:00Z' };
@@ -1731,8 +1772,8 @@ test('The campaign map log counts the accounts using credits per section (2026-1
     ] },
   ];
   const line = logLines(campaignMap({ snapshots, today: '2026-12-13' })).find((l) => /accounts using credits/.test(l));
-  assert.match(line, /"latam":\{"accounts":2,"free":2,"paid":0,"used_7d":2\}/);
-  assert.match(line, /"rocket":\{"accounts":1,"free":0,"paid":1,"used_7d":0\}/);
+  assert.match(line, /"latam":\{"accounts":2,"free":2,"paid":0,"used_7d":2,"over_500":0,"early_builders":0\}/);
+  assert.match(line, /"rocket":\{"accounts":1,"free":0,"paid":1,"used_7d":0,"over_500":0,"early_builders":0\}/);
   assert.match(line, /stored 3 of 3 in 1 part, 2 with email/);
   assert.doesNotMatch(line, /a@x\.co/, 'the log has counts only');
   assert.match(logLines(campaignMap({ snapshots: [], today: '2026-12-13' })).find((l) => /accounts using credits/.test(l)), /not read yet/);
