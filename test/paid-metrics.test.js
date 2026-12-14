@@ -1779,6 +1779,20 @@ test('The campaign map log counts the accounts using credits per section (2026-1
   assert.match(logLines(campaignMap({ snapshots: [], today: '2026-12-13' })).find((l) => /accounts using credits/.test(l)), /not read yet/);
 });
 
+test('The campaign map log lists each ad of an enabled Google Ads campaign, live and approved (2026-12-13)', () => {
+  const { campaignMap, logLines } = require('../lib/campaignMap');
+  const at = { source: 'google_ads', from: '2026-12-01', to: '2026-12-13', pulled_at: '2026-12-13T23:00:00Z' };
+  const snapshots = [
+    { ...at, key: 'ads_config', rows: [{ campaign_id: '1', campaign: 'launch_search_pt_202612', status: 'ENABLED', primary_status: 'PENDING', start: '2026-12-14', countries: ['Portugal'] }] },
+    { ...at, key: 'ads_config_ads', rows: [
+      { campaign_id: '1', campaign: 'launch_search_pt_202612', ad_id: '11', status: 'ENABLED', ad_group_status: 'ENABLED', approval: 'DISAPPROVED', review: 'REVIEWED', policy: ['PROHIBITED: DESTINATION_NOT_WORKING'], final_urls: ['https://go.think4ever.com/pt-br/think4ever'] },
+      { campaign_id: '1', campaign: 'launch_search_pt_202612', ad_id: '12', status: 'PAUSED', ad_group_status: 'ENABLED', approval: 'APPROVED', review: 'REVIEWED', final_urls: ['https://go.think4ever.com/pt-pt/start'] },
+    ] },
+  ];
+  const line = logLines(campaignMap({ snapshots, today: '2026-12-13' })).find((l) => /ads of enabled campaigns/.test(l));
+  assert.match(line, /launch_search_pt_202612: ad 11 \[LIVE\] DISAPPROVED\/REVIEWED \(PROHIBITED: DESTINATION_NOT_WORKING\) -> \/pt-br\/think4ever; ad 12 \[ad PAUSED, group ENABLED\] APPROVED\/REVIEWED -> \/pt-pt\/start => live and approved 0/);
+});
+
 test('The campaign map log lists PostHog event names of the last 30 days (2026-12-13)', () => {
   const { campaignMap, logLines } = require('../lib/campaignMap');
   const ev = (date, name, value) => ({ source: 'posthog', metric: 'ph_event', date, dim: 'event', dim_value: name, value });

@@ -542,9 +542,12 @@
         { t: 'Countries', f: (x) => (x.countries && x.countries.length ? U.esc(x.countries.join(', ')) : '<b>All countries</b>') + (x.excluded_countries && x.excluded_countries.length ? ` · excluded ${U.esc(x.excluded_countries.join(', '))}` : '') },
         { t: 'Languages', f: (x) => U.esc((x.languages || []).join(', ') || 'All') },
         { t: 'Live ads', num: 1, f: (x) => `${U.fmt(adsOf(x).filter(live).length)} of ${U.fmt(adsOf(x).length)}` },
-        ...(latam ? [] : [{ t: `Live ads naming ${c.name}`, num: 1, f: (x) => U.fmt(adsOf(x).filter((a) => live(a) && namesBrand(a)).length) }]),
+        // Live and approved (2026-12-13): the ads that can serve once the campaign is eligible. 0 = the campaign shows nothing.
+        { t: 'Live and approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => live(a) && /^APPROVED/.test(a.approval || '')).length; return n ? U.fmt(n) : U.pill('danger', '0'); } },
+        // The brand check fits a competitor campaign (Rocket, Anything); Global ads do not need to say "Global".
+        ...(latam || c.key === 'global' ? [] : [{ t: `Live ads naming ${c.name}`, num: 1, f: (x) => U.fmt(adsOf(x).filter((a) => live(a) && namesBrand(a)).length) }]),
         { t: 'Not approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => a.approval && a.approval !== 'APPROVED').length; return n ? U.pill('warning', String(n)) : '0'; } },
-      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Budgets in US dollars at the conversion used for spend.</p>' });
+      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Live and approved = live and approved by Google (approved or approved limited); with 0 the campaign shows no ad. Not approved counts every ad, live or paused. Budgets in US dollars at the conversion used for spend.</p>' });
 
     // Each ad with its sessions and accounts (utm_content of its final URL).
     const contentOf = (a) => { const m = String((a.final_urls || [])[0] || '').match(/[?&]utm_content=([^&#]+)/); return m ? decodeURIComponent(m[1]) : null; };
