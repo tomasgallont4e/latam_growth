@@ -175,11 +175,11 @@
     A.api(`api/product/metrics?cutoff=${encodeURIComponent(cutoff)}`).then((d) => {
       if (state.product.key !== key) return;
       state.product = { key, status: 'loaded', data: { ...(d || {}), projectDays: (d && d.projectDays) || [] } };
-      A.render();
+      (A.renderSoon || A.render)();
     }).catch((e) => {
       if (state.product.key !== key) return;
       state.product = { key, status: 'error', error: (e && e.message) || 'request failed' };
-      A.render();
+      (A.renderSoon || A.render)();
     });
   }
   const BRIEF_EMPTY = { loading: 'Loading…', nodata: 'No data' };
@@ -212,11 +212,11 @@
     A.api(`api/daily-funnel?month=${encodeURIComponent(month)}`).then((d) => {
       if (state.daily.month !== month) return;
       state.daily = { ...state.daily, status: 'loaded', data: d || {} };
-      A.render();
+      (A.renderSoon || A.render)();
     }).catch((e) => {
       if (state.daily.month !== month) return;
       state.daily = { ...state.daily, status: 'error', error: (e && e.message) || 'request failed' };
-      A.render();
+      (A.renderSoon || A.render)();
     });
   }
   const dfVal = (v, kind) => (v == null ? '<span class="text-muted">–</span>' : kind === 'money' ? money(v) : U.fmt(v));
@@ -481,11 +481,11 @@
         A.api(`api/executive?month=${encodeURIComponent(requested)}&goalMonth=${encodeURIComponent(requested)}`).then((data) => {
           if (state.month === requested) { state.data = data; state.error = ''; }
           state.loading = false;
-          A.render();
+          (A.renderSoon || A.render)();
         }).catch((error) => {
           state.loading = false;
           state.error = error.message || 'The Executive data did not load.';
-          A.render();
+          (A.renderSoon || A.render)();
         });
       }
       return U.section('Executive', 'Loading the selected month…', U.card({ title: 'Executive', body: '<p class="card-note">Loading…</p>' }));

@@ -31,11 +31,11 @@
       A.api(`api/product/metrics?cutoff=${encodeURIComponent(cutoff)}`).then((d) => {
         if (api.key !== cutoff) return;
         api.status = 'loaded'; api.data = d || {};
-        A.render();
+        (A.renderSoon || A.render)();
       }).catch((e) => {
         if (api.key !== cutoff) return;
         api.status = 'error'; api.error = (e && e.message) || 'request failed';
-        A.render();
+        (A.renderSoon || A.render)();
       });
     }
     if (api.status === 'loading') return { ok: false, reason: 'Loading from PostHog…' };

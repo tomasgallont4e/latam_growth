@@ -83,8 +83,17 @@
     host.dataset.drawn = '1';
   }
 
+  // Background loads (targets, plan, Executive and product data) redraw through renderSoon: answers that arrive close
+  // together make one redraw instead of one each (2026-12-14: reloading Overview redrew the page about 30 times).
+  let soon = null;
+  A.renderSoon = () => {
+    if (soon) return;
+    soon = setTimeout(() => { soon = null; if (A.S.data) A.render(); }, 80);
+  };
+  let drawn = '';
   A.render = () => {
     const S = A.S;
+    if (soon) { clearTimeout(soon); soon = null; }
     drawNav();
     const r = A.route(S.tab);
     S.campaign = r.campaign;
@@ -103,7 +112,9 @@
     if (!S.data) return;
     const host = document.getElementById('view');
     const el = document.createElement('div');
-    el.className = `view view-${r.base} fade-in`;
+    // The page fades in only when it changes; a redraw of the same page swaps the content in place, without blinking.
+    el.className = `view view-${r.base}${drawn === S.tab ? '' : ' fade-in'}`;
+    drawn = S.tab;
     try { el.innerHTML = view.render(); } catch (e) {
       console.error(e);
       el.innerHTML = `<section class="card">${A.ui.empty('This screen could not be drawn', A.ui.esc(e.message), 'triangle-exclamation')}</section>`;

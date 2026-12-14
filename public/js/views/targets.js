@@ -35,7 +35,7 @@
       T.byMonth[key] = T.byMonth[key] || [];
       if (e.message !== 'code') U.toast(`Targets: ${e.message}`, 'error');
     } finally { T.loading[key] = false; }
-    if (A.S.data) A.render();
+    if (A.S.data) (A.renderSoon || A.render)();
   };
   T.refresh = (month) => {
     T.byMonth = {};
@@ -179,7 +179,7 @@
     try { PV.plan = await A.api('api/goal-plan'); }
     catch (e) { if (e.message !== 'code') U.toast(`Scale plan: ${e.message}`, 'error'); }
     finally { PV.loading = false; }
-    if (A.S.data) A.render();
+    if (A.S.data) (A.renderSoon || A.render)();
   }
   function planForm() {
     if (!PV.plan) { ensurePlan(); return U.section('LATAM scale targets', 'Loading the persistent global and country targets…', '<div class="skeleton" style="height:220px"></div>'); }
