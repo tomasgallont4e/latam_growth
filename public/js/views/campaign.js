@@ -510,11 +510,30 @@
     const placement = (s) => (/^(ig|instagram)$/i.test(s) ? 'Instagram' : /^(fb|facebook)$/i.test(s) ? 'Facebook' : /^(an|audience[-_ ]network)$/i.test(s) ? 'Audience Network' : /^(th|threads)$/i.test(s) ? 'Threads' : /^(msg|messenger)$/i.test(s) ? 'Messenger' : 'other placements');
     const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => placement(String(r.source).trim()), (r) => r.sessions)]
       .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
+    // Meta by placement (2026-12-14): impressions, clicks and spend from Meta (dim campaign_placement, lib/connectors.js
+    // metaPlacementRows) next to the GA4 sessions of the same placement, so the row shows where the ads ran.
+    // Before the first sync with those rows the row keeps the sessions split alone.
+    const PLACE_METRIC = { ad_impressions_campaign_placement: 'impressions', ad_clicks_campaign_placement: 'clicks', ad_spend_campaign_placement: 'spend' };
+    const places = new Map();
+    const placeAt = (k) => { if (!places.has(k)) places.set(k, { impressions: 0, clicks: 0, spend: 0, sessions: 0 }); return places.get(k); };
+    let placeReady = false;
+    for (const r of D.M()) {
+      if (r.source !== 'meta' || r.dim !== 'campaign_placement' || !PLACE_METRIC[r.metric]) continue;
+      placeReady = true;
+      if (r.date < from || r.date > to) continue;
+      const [camp, place = 'Unknown'] = String(r.dim_value || '').split('|');
+      if (camp === c.key) placeAt(place)[PLACE_METRIC[r.metric]] += Number(r.value) || 0;
+    }
+    for (const [k, n] of group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => placement(String(r.source).trim()), (r) => r.sessions)) if (n > 0) placeAt(k).sessions += n;
+    const metaPlaces = [...places].filter(([, v]) => v.impressions || v.clicks || v.spend || v.sessions)
+      .sort((a, b) => b[1].impressions - a[1].impressions || b[1].sessions - a[1].sessions)
+      .map(([k, v]) => `${k}: ${U.fmt(v.impressions)} impressions, ${U.fmt(v.clicks)} clicks, ${U.money(v.spend)}, ${U.fmt(v.sessions)} sessions`).join(' · ');
     const chRows = CHANNELS.map((x) => {
       const p = x.paid ? paidByChannel.get(x.key) : null, org = x.key === 'linkedin' && posts && posts.posts ? posts : null;
       const brand = x.key === 'meta_organic' ? brandOf(c, from, to) : null;
       const notes = [];
-      if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
+      if (x.key === 'meta' && placeReady && metaPlaces) notes.push(`by placement: ${metaPlaces}`);
+      else if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
       if (x.key === 'x_ads') notes.push('spend, impressions and clicks need the X Ads API, not connected yet');
       if (p && p.pageViews != null) notes.push(`Meta counts ${U.fmt(p.pageViews)} landing page views`);
       if (org) notes.push(`${U.fmt(org.posts)} page ${org.posts === 1 ? 'post' : 'posts'} · impressions of the company page only`);
