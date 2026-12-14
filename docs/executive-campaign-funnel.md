@@ -48,8 +48,11 @@ Long tables are split into numbered snapshots of up to 1,000 rows each, at most 
 | Variable | Use |
 |----------|-----|
 | `IDENTITY_HMAC_KEY` | Secret for the email HMAC. Required for HubSpot `email_hmac` and the PostHog identity cohort. Generated in `.env`; never share or commit it. |
-| `META_PAGE_ID` | Facebook page for organic views (`page_media_view`, falling back to `page_impressions`). |
-| `META_IG_USER_ID` | Instagram business account for organic `views`. |
-| `META_PAGE_TOKEN` | Page token with insights permissions. Falls back to `META_TOKEN`. |
+| `META_PAGE_ID` | Facebook page for organic views (`page_media_view`; `page_impressions` no longer exists). |
+| `META_IG_ORGANIC_IDS` | Instagram business accounts for organic `views`, comma or space separated. Without it, `META_IG_USER_ID` alone (the account the ad loader uses). |
+| `META_PAGE_TOKEN` | System user token (or Page token) with `pages_show_list`, `pages_read_engagement`, `read_insights`, `instagram_basic` and `instagram_manage_insights`. The page is read with the Page token it gives (`/{page-id}?fields=access_token`). Falls back to `META_TOKEN`. |
+| `META_ORGANIC_MAX_CALLS` | Most Instagram insights calls in one sync (400). What is left is read on the next sync. |
+
+Instagram `views` exist only as `metric_type=total_value`, one total per date range. The sync reads each account in 30-day ranges and splits a range with views in halves until each day is known (ranges add up exactly), keeps the days of earlier syncs and reads again only the last 3 days. Rows: `organic_views_account` (dim `ig_account`, the account id) per account, and `organic_views` / `Instagram`, their sum per day, which the funnel reads. The `organic_coverage` snapshot lists each account with its username and the last day read (`read_to`).
 
 Changing `IDENTITY_HMAC_KEY` changes every hash. Rotate it only together with a full re-sync of HubSpot and PostHog.
