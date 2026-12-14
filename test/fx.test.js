@@ -36,18 +36,38 @@ test('USD accounts pass through without calling the rate API', async () => {
 });
 
 test('When the rate API fails, FX_RATES_USD is used; without it the sync fails instead of mislabelling', async () => {
-  const http = async () => { throw new Error('503 down'); };
-  const out = await convertSpendToUsd({ metrics: rows, currency: 'CAD', from: '2026-11-10', to: '2026-11-17', http, env: { FX_RATES_USD: 'CAD:0.7, EUR:1.1' } });
+  let calls = 0;
+  const http = async () => { calls++; throw new Error('503 down'); };
+  const env = { FX_RETRY_MS: '0' };
+  const out = await convertSpendToUsd({ metrics: rows, currency: 'CAD', from: '2026-11-10', to: '2026-11-17', http, env: { ...env, FX_RATES_USD: 'CAD:0.7, EUR:1.1' }, cache: new Map() });
   assert.equal(out.metrics[0].value, 129.5);
   assert.equal(out.snapshot.rows[0].method, 'fixed_env');
+  assert.equal(calls, 3, 'tried 3 times before the fallback');
   await assert.rejects(
-    convertSpendToUsd({ metrics: rows, currency: 'CAD', from: '2026-11-10', to: '2026-11-17', http, env: {} }),
-    /no CAD to USD rate/,
+    convertSpendToUsd({ metrics: rows, currency: 'CAD', from: '2026-11-10', to: '2026-11-17', http, env, cache: new Map() }),
+    /no CAD to USD rate \(503 down\)/,
   );
   await assert.rejects(
     convertSpendToUsd({ metrics: rows, currency: '', from: '2026-11-10', to: '2026-11-17', http, env: {} }),
     /currency unknown/,
   );
+});
+
+test('A 520 from the rate API is tried again; when every try fails, the last rates read are used', async () => {
+  // 2026-12-13: one 520 after 16 s stopped the Google Ads sync on the Global launch day.
+  const cache = new Map(), env = { FX_RETRY_MS: '0' };
+  let calls = 0;
+  const flaky = async () => { calls++; if (calls === 1) throw new Error('520 <!DOCTYPE html>'); return ecb; };
+  const first = await convertSpendToUsd({ metrics: rows, currency: 'CAD', from: '2026-11-10', to: '2026-11-17', http: flaky, env, cache });
+  assert.equal(calls, 2);
+  assert.equal(first.metrics[0].value, 133.2);
+  assert.equal(first.snapshot.rows[0].method, 'ecb_daily');
+  const down = async () => { throw new Error('520 <!DOCTYPE html>'); };
+  const later = [{ metric: 'ad_spend', date: '2026-11-20', dim: 'campaign', dim_value: 'Gmail', value: 100 }];
+  const out = await convertSpendToUsd({ metrics: later, currency: 'CAD', from: '2026-11-13', to: '2026-11-20', http: down, env: { ...env, FX_RATES_USD: 'CAD:0.5' }, cache });
+  assert.equal(out.metrics[0].value, 73, 'the last ECB rate (0.73) wins over the fixed fallback');
+  assert.equal(out.snapshot.rows[0].method, 'ecb_last_known');
+  assert.match(out.snapshot.note, /last ECB daily rates read/);
 });
 
 test('rateOn and fixedRates helpers', () => {
