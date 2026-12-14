@@ -433,7 +433,10 @@
     const camps = cfgOk ? (cfg.rows || []).filter((x) => x.campaign && isMine(x)) : [];
     // Old ads left out (2026-12-13, "quita ese anuncio del dash porque es uno viejo"): paused (ad or ad group) and
     // rejected by Google, like the Global Arabic and Portugal ads that open a 404. They cannot serve and are not counted.
-    const retiredAd = (a) => !(a.status === 'ENABLED' && a.ad_group_status === 'ENABLED') && a.approval === 'DISAPPROVED';
+    // Also paused ads that still open the old /start/{language} pages HubSpot replaced on Dec 11 (the Japan ad, /start/ja,
+    // 404 though Google approved it; asked 2026-12-13 "quita también el de japón").
+    const oldStartPage = (a) => { try { return /^\/start\/[a-z]{2}(-[a-z]{2,4})?\/?$/i.test(new URL(String((a.final_urls || [])[0] || '')).pathname); } catch (e) { return false; } };
+    const retiredAd = (a) => !(a.status === 'ENABLED' && a.ad_group_status === 'ENABLED') && (a.approval === 'DISAPPROVED' || oldStartPage(a));
     const ads = cfgAds ? (cfgAds.rows || []).filter((a) => a.campaign && isMine(a) && !retiredAd(a)) : [];
     const budgetUsd = camps.filter((x) => x.status === 'ENABLED').reduce((s, x) => s + (Number(x.budget_usd) || 0), 0);
 
@@ -550,7 +553,7 @@
         // The brand check fits a competitor campaign (Rocket, Anything); Global ads do not need to say "Global".
         ...(latam || c.key === 'global' ? [] : [{ t: `Live ads naming ${c.name}`, num: 1, f: (x) => U.fmt(adsOf(x).filter((a) => live(a) && namesBrand(a)).length) }]),
         { t: 'Not approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => a.approval && a.approval !== 'APPROVED').length; return n ? U.pill('warning', String(n)) : '0'; } },
-      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Live and approved = live and approved by Google (approved or approved limited); with 0 the campaign shows no ad. Not approved counts every ad, live or paused. Paused ads that Google rejected are old ads and are left out. Budgets in US dollars at the conversion used for spend.</p>' });
+      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Live and approved = live and approved by Google (approved or approved limited); with 0 the campaign shows no ad. Not approved counts every ad, live or paused. Paused ads that Google rejected or that open an old /start/{language} page are old ads and are left out. Budgets in US dollars at the conversion used for spend.</p>' });
 
     // Each ad with its sessions and accounts (utm_content of its final URL).
     const contentOf = (a) => { const m = String((a.final_urls || [])[0] || '').match(/[?&]utm_content=([^&#]+)/); return m ? decodeURIComponent(m[1]) : null; };
