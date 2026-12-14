@@ -417,6 +417,41 @@
       if (again) again.focus();
     });
   }
+  // Brand accounts of the Social Media library (lib/socialAccounts.js, read by the Meta sync, asked 2026-12-14): the ones
+  // of this campaign, with followers now and views and reach in the dates picked. An account the Meta tokens cannot
+  // read says why, so the team knows which access to give.
+  const ACCESS_HINT = [
+    [/#190|expired|session has been invalidated/i, 'The Meta token expired: make a new one.'],
+    [/#10\b|#200|#3\b|permission|not authorized/i, 'The token lacks an Instagram permission (instagram_basic, instagram_manage_insights).'],
+    [/#100|does not exist|missing permissions|cannot be loaded/i, 'The token\'s user or system user has no access to this account.'],
+  ];
+  function accountsCard(key) {
+    const U = A.ui, D = A.D, S = A.S;
+    const snap = D.snap('meta', 'social_accounts');
+    const rows = ((snap && snap.rows) || []).filter((r) => r.campaign === key);
+    if (!rows.length) return '';
+    const read = rows.filter((r) => r.read).length;
+    const inRange = (metric, id) => (D.has('meta', metric) ? D.sum('meta', metric, (r) => r.dim_value === id) : null);
+    const status = (r) => {
+      if (!r.read) {
+        const hint = (ACCESS_HINT.find(([re]) => re.test(r.reason || '')) || [])[1];
+        return `<span class="pill pill-error">No access</span><br><small class="text-muted">${U.esc(hint || '')} ${U.esc(r.reason || '')}</small>`;
+      }
+      return r.reason ? `Read, in part<br><small class="text-muted">${U.esc(r.reason)}</small>` : 'Read';
+    };
+    const table = U.table([
+      { t: 'Account', f: (r) => `${U.esc(r.platform)} · <b>${U.esc(r.name)}</b>${r.username && r.username !== r.name ? ` <small class="text-muted">@${U.esc(r.username)}</small>` : ''}` },
+      { t: 'Language', k: 'language' },
+      { t: 'Followers', num: 1, f: (r) => (r.read ? U.fmt(r.followers) : '–') },
+      { t: 'Views', num: 1, f: (r) => (r.read && r.views != null ? U.fmt(inRange('social_views', r.id)) : '–') },
+      { t: 'Reach (daily, added up)', num: 1, f: (r) => (r.read && r.reach != null ? U.fmt(inRange('social_reach', r.id)) : '–') },
+      { t: 'Status', f: status },
+    ], rows);
+    const early = S.from < snap.from ? ` Views and reach start on ${U.esc(snap.from)}: Meta gives the last 60 days.` : '';
+    return U.section('Instagram and Facebook accounts', `${read} of ${rows.length} accounts read · followers today, views and reach ${U.win(S.from, S.to)}`,
+      U.card({ title: 'Brand accounts (Social Media library)', sub: `Meta sync of ${U.esc(snap.to)}`, body: `${table}<p class="card-note">Views count every time the account's content was shown, ads that use the account included. Reach adds up each day's reach, so a person reached on two days counts twice.${early} To add an account, it goes in lib/socialAccounts.js; an account with No access needs the dashboard's Meta token to reach it (Business settings → Instagram accounts → assign it to the token's system user, with insights).</p>` }));
+  }
+  A.socialAccounts = accountsCard;
   function mount(el) { bindPosts(el, 'social'); }
   A.postsCard = (scope) => topContent(scope);
   A.bindPosts = bindPosts;
