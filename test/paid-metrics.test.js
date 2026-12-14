@@ -1719,6 +1719,25 @@ test('Product usage lists who is using credits for the section campaign, free an
   A.productCredits.CU.tier = 'all';
 });
 
+test('The campaign map log counts the accounts using credits per section (2026-12-13)', () => {
+  const { campaignMap, logLines } = require('../lib/campaignMap');
+  const at = { source: 'hubspot', from: '2026-12-01', to: '2026-12-13', pulled_at: '2026-12-13T23:00:00Z' };
+  const snapshots = [
+    { ...at, key: 'credit_users', rows: [{ available: true, accounts: 3, parts: 1 }] },
+    { ...at, key: 'credit_users_1', rows: [
+      { user_id: '1', email: 'a@x.co', tier: 'free', last_used: '2026-12-13', campaign: 'launch_meta_mx_202612' },
+      { user_id: '2', tier: 'paid', last_used: '2026-11-01', campaign: 'from-rocket-search-en' },
+      { user_id: '3', email: 'c@x.co', tier: 'free', last_used: '2026-12-10', campaign: '' },
+    ] },
+  ];
+  const line = logLines(campaignMap({ snapshots, today: '2026-12-13' })).find((l) => /accounts using credits/.test(l));
+  assert.match(line, /"latam":\{"accounts":2,"free":2,"paid":0,"used_7d":2\}/);
+  assert.match(line, /"rocket":\{"accounts":1,"free":0,"paid":1,"used_7d":0\}/);
+  assert.match(line, /stored 3 of 3 in 1 part, 2 with email/);
+  assert.doesNotMatch(line, /a@x\.co/, 'the log has counts only');
+  assert.match(logLines(campaignMap({ snapshots: [], today: '2026-12-13' })).find((l) => /accounts using credits/.test(l)), /not read yet/);
+});
+
 test('Who is using credits waits for HubSpot instead of showing zero', () => {
   const A = dashboard();
   A.testLoad('productUsage.js');
