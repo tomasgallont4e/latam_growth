@@ -2912,3 +2912,15 @@ test('Meta review visits: a Meta visit with no Meta ad of its section in its cou
   assert.match(f.summary(), /country map: global 3 \(Sweden 3\)/);
   assert.match(f.summary(), /landing sessions: global 4 \(United States 4\)/);
 });
+
+test('Meta review check: removed and kept Meta visits by city, system, browser and engagement (2026-12-13)', () => {
+  const { metaReviewFilter, metaReviewCheck } = require('../lib/connectors');
+  const f = metaReviewFilter([{ source: 'meta', metric: 'ad_impressions_campaign_geo', date: '2026-12-13', dim_value: 'global|Japan', value: 54 }]);
+  const [about, detail] = metaReviewCheck(f, [
+    { date: '2026-12-13', source: 'fb', medium: 'paid_social', campaign: 'launch_meta_german_202612', country: 'United States', city: 'Prineville', os: 'Linux', browser: 'Chrome', landing: '/de/start', sessions: 4, engaged: 0, seconds: 0 },
+    { date: '2026-12-13', source: 'an', medium: 'paid_social', campaign: 'launch_meta_jp_202612', country: 'Japan', city: 'Tokyo', os: 'Android', browser: 'Chrome', landing: '/ja/start', sessions: 6, engaged: 3, seconds: 120 },
+    { date: '2026-12-13', source: 'google', medium: 'cpc', campaign: 'launch_search_jp_202612', country: 'United States', city: 'Ashburn', os: 'Linux', browser: 'Chrome', landing: '/ja/start', sessions: 9, engaged: 0, seconds: 0 },
+  ]);
+  assert.match(about, /^REMOVED 4 sessions, engaged 0%, 0 s on page per session \| system Linux 4 .*cities Prineville \(United States\) 4 \|\| KEPT 6 sessions, engaged 50%, 20 s on page per session \| system Android 6/);
+  assert.equal(detail, '2026-12-13 United States/Prineville | Linux/Chrome | fb/paid_social launch_meta_german_202612 /de/start = 4 (engaged 0, 0 s)');
+});
