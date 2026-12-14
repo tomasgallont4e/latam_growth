@@ -17,6 +17,8 @@
     // impressions (reddit_ads or a campaign's reddit_ads_rocket…), step 1 holds none for Reddit, so its visits are kept
     // apart from the step % (impBase). Once it has, they count like any network (or as past ads in channelRows).
     { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'reddit_ads' },
+    // X ads (2026-12-14): x or twitter with a paid medium. No X Ads connector yet, so kept apart from the step % like Reddit was.
+    { label: 'X', match: (r) => /^(x|twitter|t\.co|x\.com|twitter\.com)$/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'x_ads' },
   ];
   // Origin of the other landing sessions (organic and other sources), first match wins.
   const ORIGINS = [

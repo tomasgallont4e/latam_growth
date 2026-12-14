@@ -97,7 +97,7 @@ test('each step counts only Rocket: its ads, the /rocket landing and people whos
   const s = byName(A.rocketFunnel(FROM, TO));
   assert.equal(s.Impressions.n, 1000, 'Rocket ads only (here Google Search), not LATAM Google Ads or Meta');
   assert.equal(s['Clicks to the landing'].n, 53, '/rocket and /rocket/es with a campaign network UTM: Google 50 + LinkedIn 3; tests, / and /rocketship left out');
-  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 0]]);
+  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 0], ['X', 0]]);
   assert.equal(s['Clicks to the landing'].past.visits, 3, 'LinkedIn has no Rocket impressions in step 1');
   assert.equal(s['Clicks to the landing'].pctN, 50);
   assert.equal(s['Clicks to the landing'].past.label, 'with no impression count', 'LinkedIn has no Rocket LinkedIn ad and no Rocket page post in these dates');
@@ -338,7 +338,7 @@ test('Reddit Ads (from-rocket-reddit) counts in the Rocket funnel, spend and cha
   assert.equal(s.Impressions.n, 6000, 'Google Search 1000 + Reddit 5000');
   assert.match(s.Impressions.src, /Reddit Ads 5,000/);
   assert.equal(s['Clicks to the landing'].n, 83, 'Google 50 + LinkedIn 3 + Reddit 30');
-  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 30]]);
+  deepEqual(s['Clicks to the landing'].byChannel.map((c) => [c.label, c.n]), [['Meta', 0], ['Google Ads', 50], ['LinkedIn', 3], ['Reddit', 30], ['X', 0]]);
   assert.deepEqual(plain(s['Clicks to the landing'].past.channels), ['LinkedIn'], 'Reddit visits count against its impressions');
   const html = rocketTabs(A);
   assert.match(html, /\$73\.45/, 'Rocket ad spend = Google 50 + Reddit 23.45');

@@ -46,6 +46,8 @@
     { key: 'meta', name: 'Meta ads · Instagram and Facebook', type: 'Paid', paid: true },
     { key: 'linkedin_ads', name: 'LinkedIn ads', type: 'Paid', paid: true },
     { key: 'reddit_ads', name: 'Reddit ads', type: 'Paid', paid: true },
+    // X ads (2026-12-14): visits and accounts by UTM; spend, impressions and clicks wait on an X Ads API connector.
+    { key: 'x_ads', name: 'X ads', type: 'Paid' },
     { key: 'linkedin', name: 'LinkedIn posts', type: 'Organic' },
     { key: 'meta_organic', name: 'Instagram and Facebook posts', type: 'Organic' },
     { key: 'x', name: 'X posts', type: 'Organic' },
@@ -72,7 +74,7 @@
     if (/reddit/.test(s)) return A.paid.paidMedium(r.medium) ? 'reddit_ads' : 'reddit';
     if (/linkedin/.test(s)) return 'linkedin';
     if (/^(instagram|facebook|ig|fb|meta)$/.test(s)) return 'meta_organic';
-    if (/^(x|twitter|t\.co)$/.test(s)) return 'x';
+    if (/^(x|twitter|t\.co|x\.com|twitter\.com)$/.test(s)) return A.paid.paidMedium(r.medium) ? 'x_ads' : 'x';
     if (/^(email|organizer|newsletter)$/.test(m) || /^(email|hs_email|hs_automation)$/.test(s)) return 'email';
     if (m === 'community' || /^(devto|dev\.to|indiehackers|indie[-_]hackers|discord|hackernews|hacker[-_]news|hn|news\.ycombinator\.com)$/.test(s)) return 'community';
     if (m === 'directory' || /^(g2|saashub|producthunt|alternativeto)$/.test(s)) return 'directory';
@@ -513,6 +515,7 @@
       const brand = x.key === 'meta_organic' ? brandOf(c, from, to) : null;
       const notes = [];
       if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
+      if (x.key === 'x_ads') notes.push('spend, impressions and clicks need the X Ads API, not connected yet');
       if (p && p.pageViews != null) notes.push(`Meta counts ${U.fmt(p.pageViews)} landing page views`);
       if (org) notes.push(`${U.fmt(org.posts)} page ${org.posts === 1 ? 'post' : 'posts'} · impressions of the company page only`);
       if (brand) notes.push(brand.posts != null ? `brand accounts: ${U.fmt(brand.posts)} posts, ${U.fmt(brand.likes)} likes, ${U.fmt(brand.comments)} comments${brand.views == null ? ' · views need instagram_manage_insights' : ''}` : `${brand.accounts} brand accounts: Meta's token cannot read their posts or views yet (missing ${brand.missing.join(', ') || 'permissions'})`);
