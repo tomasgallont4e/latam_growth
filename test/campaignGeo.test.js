@@ -99,7 +99,7 @@ test('GA4: sessions by campaign and country, tests left out; with no UTM the ent
   t.mock.method(global, 'fetch', async (url, opts) => {
     if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse(opts.body);
-    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage') {
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage,city') {
       return response({ rowCount: 9, rows: body.offset ? [row('google', 'qa', 'from-rocket', 'US', 99), row('(direct)', '(none)', '(not set)', 'MX', 4),
         // No UTM: /start and /fr/start are the global launch, /es/start LATAM, /rocket Rocket. A LATAM code wins on /fr/start.
         row('(direct)', '(none)', '(not set)', 'US', 6, '/start'), row('(direct)', '(none)', '(not set)', 'FR', 3, '/fr/start'), row('(direct)', '(none)', '(not set)', 'CO', 2, '/es/start'),

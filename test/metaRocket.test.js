@@ -174,7 +174,7 @@ test('GA4 paid sessions of every Rocket campaign get their platform\'s Rocket na
   t.mock.method(global, 'fetch', async (url, opts) => {
     if (String(url).includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse((opts && opts.body) || '{}');
-    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId') {
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,city') {
       return response({ rowCount: 6, rows: [row('google', 'cpc', 'from-rocket-search-en', 20), row('ig', 'paid_social', 'from-rocket-meta', 600), row('fb', 'paid_social', 'from-rocket-meta', 90),
         row('linkedin', 'paid_social', 'from-rocket', 3), row('instagram', 'paid_social', 'launch_latam_202611', 50), row('google', 'cpc', 'latam_search', 40)] });
     }

@@ -260,7 +260,7 @@ test('GA4 paginated source/medium report combines aliases before ingest and excl
     if (url.includes('oauth2.googleapis.com')) return response({ access_token: 'test' });
     const body = JSON.parse(opts.body);
     // Since 2026-12-03 the report also reads the campaign, which keeps the Rocket and Lovable campaigns apart (test/metaRocket.test.js).
-    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId') {
+    if ((body.dimensions || []).map((d) => d.name).join(',') === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,city') {
       return response({ rowCount: 4, rows: body.offset ? [row('linkedin', 'qa', 999), row('linkedin', 'paid-social', 15)] : [row('instagram', 'paid_social', 30), row('facebook', 'paid-social', 20)] });
     }
     return response({ rows: [] });
@@ -2888,7 +2888,7 @@ test('UTM detail joins every stored part of the GA4 report for the same window',
   assert.match(A.views.acquisition.render(), /reached its row limit/);
 });
 
-test('Meta review visits: a Meta visit with no Meta ad of its section in its country that day is left out (2026-12-13)', () => {
+test('Meta review visits: a Meta visit from a Meta data-center city with no Meta ad of its section in its country that day is left out (2026-12-13, city since 2026-12-14)', () => {
   const { metaReviewFilter } = require('../lib/connectors');
   const rows = [
     { source: 'meta', metric: 'ad_impressions_campaign_geo', date: '2026-12-13', dim_value: 'global|Japan', value: 44 },
@@ -2897,18 +2897,21 @@ test('Meta review visits: a Meta visit with no Meta ad of its section in its cou
     { source: 'google_ads', metric: 'ad_impressions_campaign_geo', date: '2026-12-13', dim_value: 'global|United States', value: 5 },
   ];
   const f = metaReviewFilter(rows);
-  // The German Meta ad, opened from the United States, before any impression there: out.
-  assert.equal(f.unseen('landing sessions', '2026-12-13', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'United States', 4), true);
-  // A facebook.com link to a Global page from Sweden: out. From Japan, where Meta showed Global ads: kept.
-  assert.equal(f.unseen('country map', '2026-12-13', 'm.facebook.com', 'referral', '(referral)', '/de/start', 'Sweden', 3), true);
-  assert.equal(f.unseen('country map', '2026-12-13', 'an', 'paid_social', 'launch_meta_jp_202612', '/ja/start', 'Japan', 5), false);
+  // The German Meta ad, opened from Prineville (a Meta data center), before any impression in the United States: out.
+  assert.equal(f.unseen('landing sessions', '2026-12-13', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'United States', 'Prineville', 4), true);
+  // A facebook.com link to a Global page from Luleå: out. From Japan, where Meta showed Global ads: kept.
+  assert.equal(f.unseen('country map', '2026-12-13', 'm.facebook.com', 'referral', '(referral)', '/de/start', 'Sweden', 'Luleå', 3), true);
+  assert.equal(f.unseen('country map', '2026-12-13', 'an', 'paid_social', 'launch_meta_jp_202612', '/ja/start', 'Japan', 'Tokyo', 5), false);
+  // 2026-12-14: a real visitor in a country Meta has not reported yet that day is kept (not a Meta data-center city).
+  assert.equal(f.unseen('landing sessions', '2026-12-13', 'an', 'paid_social', 'launch_meta_glb_202612', '/start', 'India', 'Patna', 37), false);
+  assert.equal(f.unseen('paid sessions', '2026-12-13', 'an', 'paid_social', 'launch_meta_arabic_202612', '', 'Jordan', 'Amman', 46), false);
   // Kept: Google impressions do not count for Meta but Google visits are not Meta; organic Instagram; unknown country;
   // a day Meta has not reported by country; a LATAM visit where Meta showed LATAM ads.
-  assert.equal(f.unseen('paid sessions', '2026-12-13', 'google', 'cpc', 'launch_search_jp_202612', '', 'United States', 1), false);
-  assert.equal(f.unseen('landing sessions', '2026-12-13', 'instagram', 'social', 'launch_organic_jp_202612', '/ja/start', 'United States', 1), false);
-  assert.equal(f.unseen('landing sessions', '2026-12-13', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'Unknown', 1), false);
-  assert.equal(f.unseen('landing sessions', '2026-12-12', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'United States', 1), false);
-  assert.equal(f.unseen('landing sessions', '2026-12-13', 'an', 'paid_social', 'launch_meta_mx_202612', '/es/start', 'Mexico', 9), false);
+  assert.equal(f.unseen('paid sessions', '2026-12-13', 'google', 'cpc', 'launch_search_jp_202612', '', 'United States', 'Prineville', 1), false);
+  assert.equal(f.unseen('landing sessions', '2026-12-13', 'instagram', 'social', 'launch_organic_jp_202612', '/ja/start', 'United States', 'Prineville', 1), false);
+  assert.equal(f.unseen('landing sessions', '2026-12-13', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'Unknown', 'Prineville', 1), false);
+  assert.equal(f.unseen('landing sessions', '2026-12-12', 'fb', 'paid_social', 'launch_meta_german_202612', '/de/start', 'United States', 'Prineville', 1), false);
+  assert.equal(f.unseen('landing sessions', '2026-12-13', 'an', 'paid_social', 'launch_meta_mx_202612', '/es/start', 'Mexico', 'Dublin', 9), false);
   assert.match(f.summary(), /country map: global 3 \(Sweden 3\)/);
   assert.match(f.summary(), /landing sessions: global 4 \(United States 4\)/);
 });

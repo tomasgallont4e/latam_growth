@@ -53,10 +53,10 @@ test('GA4: Global launch rows before 6:00 pm on Dec 13 are left out of sessions,
         utm('2026121320', 'google', 'cpc', 'from-rocket-search-en', '/rocket', 50), // not Global: the daily row has it
       ] });
     }
-    if (dims === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage') {
+    if (dims === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage,city') {
       return response({ rowCount: 2, rows: [row(['20261213', '(direct)', '(none)', '(not set)', 'US', '/start'], [4]), row(['20261213', '(direct)', '(none)', '(not set)', 'CO', '/es/start'], [3])] });
     }
-    if (dims === 'dateHour,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage') {
+    if (dims === 'dateHour,sessionManualSource,sessionManualMedium,sessionManualCampaignName,countryId,landingPage,city') {
       return response({ rowCount: 2, rows: [row(['2026121319', '(direct)', '(none)', '(not set)', 'DE', '/de/start'], [6]), row(['2026121310', '(direct)', '(none)', '(not set)', 'US', '/start'], [9])] });
     }
     if (dims === 'date,eventName,sessionSource,landingPage,sessionCampaignName') {
