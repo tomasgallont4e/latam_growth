@@ -36,7 +36,7 @@ test('GA4: Global launch rows before 6:00 pm on Dec 13 are left out of sessions,
     if (dims.startsWith('dateHour')) hourly.push({ dims, range: body.dateRanges, orderBys: body.orderBys });
     if (dims === 'date,sessionDefaultChannelGroup') return response({ rows: [], metadata: { timeZone: 'America/Bogota' } });
     const utm = (d, s, m, c, page, n) => row([d, s, m, c, '(not set)', page, 'Bogota'], [n, 0, 0, 60, 30]);
-    if (dims === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,sessionManualAdContent,landingPagePlusQueryString,city') {
+    if (dims === 'date,sessionManualSource,sessionManualMedium,sessionManualCampaignName,sessionManualAdContent,landingPagePlusQueryString,city,countryId') {
       return response({ rowCount: 6, rows: [
         utm('20261214', '(direct)', '(none)', '(not set)', '/start', 2),
         utm('20261213', '(direct)', '(none)', '(not set)', '/fr/start', 4), // the team, launch day before 6:00 pm
@@ -46,7 +46,7 @@ test('GA4: Global launch rows before 6:00 pm on Dec 13 are left out of sessions,
         utm('20261212', '(direct)', '(none)', '(not set)', '/start', 5),
       ] });
     }
-    if (dims === 'dateHour,sessionManualSource,sessionManualMedium,sessionManualCampaignName,sessionManualAdContent,landingPagePlusQueryString,city') {
+    if (dims === 'dateHour,sessionManualSource,sessionManualMedium,sessionManualCampaignName,sessionManualAdContent,landingPagePlusQueryString,city,countryId') {
       return response({ rowCount: 3, rows: [
         utm('2026121317', '(direct)', '(none)', '(not set)', '/start', 9), // 5 pm: the team
         utm('2026121319', '(direct)', '(none)', '(not set)', '/de/start', 6),
