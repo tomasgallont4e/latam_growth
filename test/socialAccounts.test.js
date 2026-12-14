@@ -109,3 +109,31 @@ test('the list has the Facebook page and the 16 Instagram accounts of the sheet,
   assert.ok(SOCIAL_ACCOUNTS.every((a) => keys.has(a.campaign) && /^\d+$/.test(a.id)));
   assert.equal(SOCIAL_ACCOUNTS.find((a) => a.name === 'Think4Ever.Latam').campaign, 'latam');
 });
+
+test('posts, likes and comments of the window are read with instagram_basic, and each token says which organic permissions it lacks', async (t) => {
+  env(t, { META_TOKEN: 'ads-token-123', META_PAGE_TOKEN: undefined });
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url) => {
+    calls.push(String(url));
+    const u = new URL(url);
+    if (u.pathname.endsWith('/debug_token')) return response({ data: { type: 'SYSTEM_USER', app_id: 987, is_valid: true, expires_at: 0, scopes: ['ads_read', 'instagram_basic', 'pages_show_list'] } });
+    if (u.pathname.endsWith('/media')) {
+      if (!u.searchParams.get('after')) return response({ data: [{ timestamp: '2026-12-13T20:00:00+0000', like_count: 5, comments_count: 1 }, { timestamp: '2026-12-13T09:00:00+0000', like_count: 2, comments_count: 0 }], paging: { next: `${u.origin}${u.pathname}?after=x&access_token=ads-token-123` } });
+      return response({ data: [{ timestamp: '2026-12-01T09:00:00+0000', like_count: 7, comments_count: 3 }, { timestamp: '2026-09-01T09:00:00+0000', like_count: 100 }], paging: { next: `${u.origin}${u.pathname}?after=y&access_token=ads-token-123` } });
+    }
+    if (/\/insights$/.test(u.pathname)) return failure(400, '{"error":{"message":"(#10) Application does not have permission for this action","code":10}}');
+    return response({ id: '111', username: 'think4ever.latam', followers_count: 420 });
+  });
+  delete require.cache[require.resolve('../lib/connectors')];
+  const { metaSocialAccounts, socialAccountsLog } = require('../lib/connectors');
+  const r = await metaSocialAccounts({ to: '2026-12-13', base: 'https://graph.facebook.com/v23.0', accounts: accounts.slice(0, 1) });
+  const row = r.snapshot.rows[0];
+  assert.deepEqual([row.recent_posts, row.likes, row.comments], [3, 14, 4], 'the September post is before the 60 days');
+  assert.equal(calls.filter((c) => c.includes('after=y')).length, 0, 'stops at the first older post');
+  assert.deepEqual(r.metrics.filter((m) => m.metric === 'social_likes').map((m) => `${m.date} ${m.value}`), ['2026-12-13 7', '2026-12-01 7']);
+  assert.deepEqual(r.snapshot.token_check, [{ token: 'META_TOKEN', type: 'SYSTEM_USER', app_id: '987', valid: true, expires: 'never', missing: ['instagram_manage_insights', 'pages_read_engagement', 'read_insights'] }]);
+  const line = socialAccountsLog(r.snapshot);
+  assert.match(line, /token check: META_TOKEN SYSTEM_USER app 987 expires never, missing instagram_manage_insights, pages_read_engagement, read_insights/);
+  assert.match(line, /posts 3, likes 14, comments 4, views -, reach -/);
+  assert.doesNotMatch(JSON.stringify(r) + line, /ads-token-123/);
+});

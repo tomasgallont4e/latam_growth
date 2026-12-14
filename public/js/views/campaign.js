@@ -95,6 +95,18 @@
     const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
     return { posts: rows.length, impressions: sum('impressions'), clicks: sum('clicks') };
   }
+  // The campaign's own Instagram and Facebook accounts (lib/socialAccounts.js, the Meta sync's social_accounts table,
+  // 2026-12-14): views in the dates, and the posts published in them with their likes and comments. Each number is null
+  // until the Meta token can read it (views need instagram_manage_insights, posts instagram_basic).
+  function brandOf(c, from, to) {
+    const D = A.D, snap = D.snap('meta', 'social_accounts');
+    const rows = ((snap && snap.rows) || []).filter((r) => r.campaign === c.key);
+    if (!rows.length) return null;
+    const ids = new Set(rows.filter((r) => r.read).map((r) => String(r.id)));
+    const sum = (metric, field) => (rows.some((r) => r.read && r[field] != null) && D.has('meta', metric) ? D.sum('meta', metric, (m) => ids.has(String(m.dim_value)), from, to) : null);
+    const missing = ((snap.token_check || []).filter((t) => !t.error).sort((a, b) => a.missing.length - b.missing.length)[0] || {}).missing || [];
+    return { accounts: rows.length, read: ids.size, views: sum('social_views', 'views'), posts: sum('social_posts', 'recent_posts'), likes: sum('social_likes', 'likes'), comments: sum('social_comments', 'comments'), missing };
+  }
   // Each paid platform's numbers for the campaign in the dates (D.paidStats) and their sum, in US dollars. A platform
   // whose source is connected but has no campaign row in the dates reads 0; one never connected stays null (pending).
   function paidOf(c, from, to) {
@@ -498,12 +510,14 @@
       .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
     const chRows = CHANNELS.map((x) => {
       const p = x.paid ? paidByChannel.get(x.key) : null, org = x.key === 'linkedin' && posts && posts.posts ? posts : null;
+      const brand = x.key === 'meta_organic' ? brandOf(c, from, to) : null;
       const notes = [];
       if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
       if (p && p.pageViews != null) notes.push(`Meta counts ${U.fmt(p.pageViews)} landing page views`);
       if (org) notes.push(`${U.fmt(org.posts)} page ${org.posts === 1 ? 'post' : 'posts'} · impressions of the company page only`);
+      if (brand) notes.push(brand.posts != null ? `brand accounts: ${U.fmt(brand.posts)} posts, ${U.fmt(brand.likes)} likes, ${U.fmt(brand.comments)} comments${brand.views == null ? ' · views need instagram_manage_insights' : ''}` : `${brand.accounts} brand accounts: Meta's token cannot read their posts or views yet (missing ${brand.missing.join(', ') || 'permissions'})`);
       const name = !latam ? x.name : x.key === 'campaign_only' ? 'No UTM source (direct and untagged visits)' : x.key === 'other' ? 'Other sources (search, referrals, other links)' : x.name;
-      return { ...x, name, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : null, clicks: p ? p.clicks : org ? org.clicks : null,
+      return { ...x, name, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : brand && brand.views != null ? brand.views : null, clicks: p ? p.clicks : org ? org.clicks : null,
         sessions: cSess.get(x.key) || 0, time: timeOf(rSess.filter((r) => channelOf(r) === x.key)), accounts: cAcc.get(x.key) || 0, verified: rVer ? cVer.get(x.key) || 0 : null, show: !!(p && p.on) };
     }).filter((r) => r.show || r.sessions || r.accounts || r.spend || r.impressions);
     const tot = (k) => (chRows.some((r) => r[k] != null) ? chRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) : null);

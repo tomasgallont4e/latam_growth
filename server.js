@@ -28,6 +28,7 @@ const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
 const { separateRocket } = require('./lib/latamScope');
+const adsSync = require('./lib/adsSync');
 const campaignMap = require('./lib/campaignMap');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
@@ -63,6 +64,7 @@ async function sourcesView() {
       key: c.key, name: c.name, area: c.area, provides: c.provides, connect: c.connect, env: c.env,
       state: l.state || c.state, note: l.note || c.note, last_sync: l.last_sync || '', window: l.window || '',
       auto: configured(c.key),
+      ...(adsSync.ADS_SOURCES.includes(c.key) ? { ads: { ...adsSync.settings(), last_full: l.last_full || '', full_from: l.full_from || '', mode: l.sync_mode || '', delta_from: l.delta_from || '' } } : {}),
     };
   });
 }
@@ -218,9 +220,27 @@ app.post('/api/ingest', async (req, res, next) => {
 // cannot be queued twice (the route answers 409 and autoSync skips it).
 const syncing = new Set();
 let syncQueue = Promise.resolve();
-function runSync(k) {
+// The ad platforms read their whole history only in a full load and the last days in a delta (lib/adsSync.js);
+// { full: true } asks for a full load. Every other source reads its whole window as before.
+async function loadSource(k, { full = false } = {}) {
+  const status = (await store.list('source')).find((s) => s._k === k) || {};
+  const p = adsSync.plan(k, status, { full });
+  if (!p) return ingest(await connectors[k](), 'connector');
+  const load = await connectors[k](p.mode === 'delta' ? { from: p.from } : {});
+  if (p.mode === 'delta') {
+    const stored = (await store.list('snapshot')).filter((s) => s.source === k);
+    load.snapshots = adsSync.mergeDelta(load.snapshots, stored, p.from);
+    load.range = { from: p.from };
+    load.from = status.full_from || load.from;
+  }
+  load.sync = p;
+  const r = await ingest(load, 'connector');
+  console.log(adsSync.logLine(k, p, load, r));
+  return r;
+}
+function runSync(k, opts = {}) {
   syncing.add(k);
-  const job = syncQueue.then(async () => ingest(await connectors[k](), 'connector'));
+  const job = syncQueue.then(() => loadSource(k, opts));
   syncQueue = job.catch(() => {});
   return job.finally(() => syncing.delete(k));
 }
@@ -246,7 +266,8 @@ app.post('/api/sync/:source', async (req, res) => {
   if (!connectors[k]) return res.status(404).json({ error: 'No automatic connector for this source' });
   if (!configured(k)) return res.status(409).json({ error: 'Service variables for this source are not set yet' });
   if (syncing.has(k)) return res.status(409).json({ error: 'sync en curso' });
-  try { res.json(await runSync(k)); }
+  // ?mode=full: the whole history of an ad platform ("Full reload" in Data sources); otherwise lib/adsSync.js decides.
+  try { res.json(await runSync(k, { full: req.query.mode === 'full' })); }
   catch (e) {
     console.error('sync', k, e.message);
     await store.upsert('synclog', `${new Date().toISOString()}|${k}`, { source: k, at: new Date().toISOString(), how: 'connector', error: e.message.slice(0, 300) });
