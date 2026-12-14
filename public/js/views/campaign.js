@@ -618,8 +618,10 @@
     const adRows = ads.map((a) => { const u = adUtm(a), isLive = live(a), k = adKey(u.campaign, u.content), counted = !!u.content || isLive; return { ...a, content: u.content, isLive, brandWords: namesBrand(a), sessions: counted ? sessByAd.get(k) || 0 : null, accounts: counted && rAcc ? accByAd.get(k) || 0 : null }; })
       .sort((x, y) => (y.isLive - x.isLive) || ((y.sessions || 0) - (x.sessions || 0)) || String(x.ad_group).localeCompare(String(y.ad_group)));
     const state = (a) => (a.isLive ? U.pill('success', 'Live') : a.ad_group_status !== 'ENABLED' ? U.pill('neutral', 'Group paused') : U.pill('neutral', 'Ad paused'));
+    // Paused ads do not serve: the table shows the live ones and keeps the paused ones folded below (2026-12-14).
+    const liveRows = adRows.filter((a) => a.isLive), pausedRows = adRows.filter((a) => !a.isLive);
     out.ads = U.card({ title: 'Ads · Google Search', sub: ads.length ? `${U.fmt(adRows.filter((a) => a.isLive).length)} live of ${U.fmt(ads.length)} · sessions (GA4) and accounts (PostHog) by the ad's utm_campaign and utm_content · ${win}` : '', right: U.srcPill('google_ads', 'configuration'),
-      body: !ads.length ? U.empty(`No ${c.name} ads in Google Ads`, cfg ? '' : 'The configuration is read at every Google Ads sync.') : U.table([
+      body: !ads.length ? U.empty(`No ${c.name} ads in Google Ads`, cfg ? '' : 'The configuration is read at every Google Ads sync.') : ((cols) => (liveRows.length ? U.table(cols, liveRows) : U.empty(`No live ${c.name} ads`, 'Every ad of the campaign is paused.')) + (pausedRows.length ? `<details class="more"><summary><i class="fa-solid fa-chevron-right"></i> ${U.fmt(pausedRows.length)} paused ${pausedRows.length === 1 ? 'ad' : 'ads'} (not serving)</summary>${U.table(cols, pausedRows)}</details>` : ''))([
         { t: 'Ad group', f: (a) => U.esc(a.ad_group || '–') },
         { t: 'Ad (utm_content)', f: (a) => (a.content ? `<code>${U.esc(a.content)}</code>` : a.isLive ? U.pill('warning', 'No utm_content') : '<span class="text-muted">No utm_content</span>') },
         { t: 'State', f: state },
@@ -627,7 +629,7 @@
         { t: 'Review', f: (a) => words(a.approval) },
         { t: 'Sessions', num: 1, f: (a) => (a.sessions == null || !utmSnap ? '–' : U.fmt(a.sessions)) },
         { t: 'Accounts', num: 1, f: (a) => (a.accounts == null ? '–' : U.fmt(a.accounts)) },
-      ], adRows) + (adRows.some((a) => a.isLive && !a.content) ? '<p class="card-note">No utm_content = the URL the ad opens has utm_campaign but no utm_content, so its visits and accounts can only be told apart by campaign: a live ad without it shows its campaign\'s visits and accounts that came with no utm_content. Add utm_content to the ad\'s final URL in Google Ads to count each ad on its own.</p>' : '') + (latam || c.key === 'global' ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
+      ]) + (adRows.some((a) => a.isLive && !a.content) ? '<p class="card-note">No utm_content = the URL the ad opens has utm_campaign but no utm_content, so its visits and accounts can only be told apart by campaign: a live ad without it shows its campaign\'s visits and accounts that came with no utm_content. Add utm_content to the ad\'s final URL in Google Ads to count each ad on its own.</p>' : '') + (latam || c.key === 'global' ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
 
     // LinkedIn Ads of the campaign: every <campaign> LinkedIn Ads campaign in the dates, with the post it boosts
     // (lib/connectors.js <key>_boosts joined with the 'linkedin' posts snapshot). A boost made from the page is a campaign
