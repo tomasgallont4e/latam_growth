@@ -2913,7 +2913,7 @@ test('Meta review visits: a Meta visit with no Meta ad of its section in its cou
   assert.match(f.summary(), /landing sessions: global 4 \(United States 4\)/);
 });
 
-test('Meta review check: removed and kept Meta visits by city, system, browser and engagement (2026-12-13)', () => {
+test('Meta review check: removed and kept Meta visits by city, system and engagement (2026-12-13)', () => {
   const { metaReviewFilter, metaReviewCheck } = require('../lib/connectors');
   const f = metaReviewFilter([{ source: 'meta', metric: 'ad_impressions_campaign_geo', date: '2026-12-13', dim_value: 'global|Japan', value: 54 }]);
   const [about, detail] = metaReviewCheck(f, [
@@ -2922,5 +2922,5 @@ test('Meta review check: removed and kept Meta visits by city, system, browser a
     { date: '2026-12-13', source: 'google', medium: 'cpc', campaign: 'launch_search_jp_202612', country: 'United States', city: 'Ashburn', os: 'Linux', browser: 'Chrome', landing: '/ja/start', sessions: 9, engaged: 0, seconds: 0 },
   ]);
   assert.match(about, /^REMOVED 4 sessions, engaged 0%, 0 s on page per session \| system Linux 4 .*cities Prineville \(United States\) 4 \|\| KEPT 6 sessions, engaged 50%, 20 s on page per session \| system Android 6/);
-  assert.equal(detail, '2026-12-13 United States/Prineville | Linux/Chrome | fb/paid_social launch_meta_german_202612 /de/start = 4 (engaged 0, 0 s)');
+  assert.equal(detail, '2026-12-13 United States/Prineville | Linux | fb/paid_social launch_meta_german_202612 /de/start = 4 (engaged 0, 0 s)');
 });
