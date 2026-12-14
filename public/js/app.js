@@ -464,6 +464,8 @@
   };
   D.accountsByUtm = byUtmKey('ph_accounts_utm', 'account_utm_coverage');
   D.verifiedByUtm = byUtmKey('ph_builders_utm', 'builders_utm_coverage');
+  // Builders: first builder step per person (ph_activated_utm, the BuilderActivated steps sent to Meta), by first-touch UTM.
+  D.activatedByUtm = byUtmKey('ph_activated_utm', 'activated_utm_coverage');
   // Non-Internal people by first-touch channel: accounts (ph_accounts_origin, the Overview split) or verified
   // (ph_builders_origin). Null until covered.
   const byOrigin = (metric, coverage) => (from = S.from, to = S.to) => {

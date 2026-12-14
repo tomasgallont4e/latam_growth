@@ -419,6 +419,8 @@
     const aFrom = from > ATTRIBUTION_FROM ? from : ATTRIBUTION_FROM, attrOk = aFrom <= to;
     const acc = attrOk ? D.accountsByUtm(aFrom, to) : null, ver = attrOk ? D.verifiedByUtm(aFrom, to) : null;
     const rAcc = acc && acc.filter((r) => isMine(r) && notTest(r)), rVer = ver && ver.filter((r) => isMine(r) && notTest(r));
+    // Builders: people whose first builder step (finished analysis, imported code, built screens, published) came with a campaign UTM.
+    const bld = attrOk ? D.activatedByUtm(aFrom, to) : null, rBld = bld && bld.filter((r) => isMine(r) && notTest(r));
     const accounts = people(rAcc), verified = people(rVer);
     const adAccounts = rAcc ? people(rAcc.filter(isAds)) : null, adVerified = rVer ? people(rVer.filter(isAds)) : null;
     const accPending = attrOk ? 'Waiting for the next PostHog sync' : `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}`;
@@ -493,6 +495,17 @@
           : n ? `${U.money(sp)} ÷ ${U.fmt(n)} ${n === 1 ? 'account' : 'accounts'} from ${pAds} · ${nv ? `${U.money(P.cost(sp, nv))} per verified` : 'none verified yet'}${since}`
             : `${sp ? `${U.money(sp)} spent, ` : ''}no account from ${pAds} in these dates${since}` });
     }), PLATFORMS.length > 3 ? 4 : 3);
+    // Cost per builder by ad platform (the ads plan, 2026-12-14): the platform's spend ÷ the people whose first builder
+    // step came from its ads. The plan scales a line under USD 150 per builder and stops it at USD 250 without one.
+    out.builderCosts = U.kpiRow(PLATFORMS.map((p) => {
+      const sp = prCost ? (prCost.rows.find((x) => x.key === p.key) || {}).spend : null;
+      const n = rBld ? people(rBld.filter((r) => channelOf(r) === p.channel)) : null;
+      const pAds = /ads$/i.test(p.short) ? p.short : `${p.short} ads`;
+      return U.kpi({ label: `Cost per builder · ${p.short}`, source: 'Ads · PostHog', value: n && sp != null ? U.money(P.cost(sp, n)) : '–',
+        compare: !attrOk ? accPending : !rBld ? 'Builders arrive with the next PostHog sync'
+          : n ? `${U.money(sp)} ÷ ${U.fmt(n)} ${n === 1 ? 'builder' : 'builders'} from ${pAds}`
+            : `${sp ? `${U.money(sp)} spent, ` : ''}no builder from ${pAds} in these dates` });
+    }), PLATFORMS.length > 3 ? 4 : 3);
 
     // The Overview funnel, same 7 steps, read for the campaign.
     if (steps[2]) steps[2].detail = K.originDetail(steps);
@@ -506,6 +519,7 @@
     // Every channel of the campaign, paid and organic, side by side: what it cost, what it showed, the visits and the accounts.
     const group = (rows, keyOf, f) => { const m = new Map(); for (const r of rows || []) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + (Number(f(r)) || 0)); } return m; };
     const cAcc = group(rAcc, channelOf, (r) => r.people), cVer = group(rVer, channelOf, (r) => r.people), cSess = group(rSess, channelOf, (r) => r.sessions);
+    const cBld = group(rBld, channelOf, (r) => r.people);
     const paidByChannel = new Map(pr.rows.map((r) => [r.channel, r]));
     const placement = (s) => (/^(ig|instagram)$/i.test(s) ? 'Instagram' : /^(fb|facebook)$/i.test(s) ? 'Facebook' : /^(an|audience[-_ ]network)$/i.test(s) ? 'Audience Network' : /^(th|threads)$/i.test(s) ? 'Threads' : /^(msg|messenger)$/i.test(s) ? 'Messenger' : 'other placements');
     const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => placement(String(r.source).trim()), (r) => r.sessions)]
@@ -540,10 +554,10 @@
       if (brand) notes.push(brand.posts != null ? `brand accounts: ${U.fmt(brand.posts)} posts, ${U.fmt(brand.likes)} likes, ${U.fmt(brand.comments)} comments${brand.views == null ? ' · views need instagram_manage_insights' : ''}` : `${brand.accounts} brand accounts: Meta's token cannot read their posts or views yet (missing ${brand.missing.join(', ') || 'permissions'})`);
       const name = !latam ? x.name : x.key === 'campaign_only' ? 'No UTM source (direct and untagged visits)' : x.key === 'other' ? 'Other sources (search, referrals, other links)' : x.name;
       return { ...x, name, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : brand && brand.views != null ? brand.views : null, clicks: p ? p.clicks : org ? org.clicks : null,
-        sessions: cSess.get(x.key) || 0, time: timeOf(rSess.filter((r) => channelOf(r) === x.key)), accounts: cAcc.get(x.key) || 0, verified: rVer ? cVer.get(x.key) || 0 : null, show: !!(p && p.on) };
+        sessions: cSess.get(x.key) || 0, time: timeOf(rSess.filter((r) => channelOf(r) === x.key)), accounts: cAcc.get(x.key) || 0, verified: rVer ? cVer.get(x.key) || 0 : null, builders: rBld ? cBld.get(x.key) || 0 : null, show: !!(p && p.on) };
     }).filter((r) => r.show || r.sessions || r.accounts || r.spend || r.impressions);
     const tot = (k) => (chRows.some((r) => r[k] != null) ? chRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) : null);
-    const totalRow = { total: true, name: 'Total', type: '', notes: [], spend: tot('spend'), impressions: tot('impressions'), clicks: tot('clicks'), sessions: tot('sessions'), time: timeOf(rSess), accounts: tot('accounts'), verified: rVer ? tot('verified') : null };
+    const totalRow = { total: true, name: 'Total', type: '', notes: [], spend: tot('spend'), impressions: tot('impressions'), clicks: tot('clicks'), sessions: tot('sessions'), time: timeOf(rSess), accounts: tot('accounts'), verified: rVer ? tot('verified') : null, builders: rBld ? tot('builders') : null };
     const money = (v) => (v == null ? '–' : U.money(v)), num = (v) => (v == null ? '–' : U.fmt(v));
     out.channels = U.card({ title: `${c.name} by channel · paid and organic`, sub: `Ad platforms (spend, impressions, clicks), GA4 sessions on any page and PostHog accounts with ${withCamp} · ${win}`, right: U.srcPill('ga4', 'sessions'),
       body: !chRows.length ? U.empty(`No ${c.name} traffic or accounts in these dates`, U.esc(startNote)) : U.table([
@@ -558,6 +572,8 @@
         { t: 'Cost per session', num: 1, f: (r) => (r.spend && r.sessions && utmSnap ? U.money(P.cost(r.spend, r.sessions)) : '–') },
         { t: 'Cost per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
         { t: 'Verified', num: 1, f: (r) => num(r.verified) },
+        { t: 'Builders', num: 1, f: (r) => num(r.builders) },
+        { t: 'Cost per builder', num: 1, f: (r) => (r.spend && r.builders ? U.money(P.cost(r.spend, r.builders)) : '–') },
       ], chRows.concat([totalRow]), (r) => (r.total ? 'row-total' : ''))
         + (latam ? `<p class="card-note">Paid rows come from each ad platform (LATAM = every campaign not starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a LATAM campaign or no UTM on any page, by the UTM source and medium of the visit; accounts are PostHog people whose first-touch campaign is not Rocket, Lovable, Anything.com or Global launch, no UTM included. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. No UTM source = direct visits and links without UTMs. Other sources = organic search, referrals and links with a source that is not a channel above.</p>` : '')
         + (latam ? '' : `<p class="card-note">Paid rows come from each ad platform (campaigns starting ${prefix}, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a ${prefix} campaign on any page, by the UTM source and medium of the visit; accounts are PostHog people with a first-touch campaign starting ${prefix}. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. Campaign only = utm_campaign=${prefix} with no source or medium: the landing's Continue with Google button, which fixes that campaign, and older links. Those sign-ups count as ${U.esc(c.name)} whatever the visit's origin.</p>`) });
@@ -673,6 +689,38 @@
     // From the first day any paid campaign reported (Meta ran before the Rocket Google Search campaign), at the latest the start.
     const firstPaid = D.M().filter((r) => platSrcs.has(r.source) && r.metric === 'ad_spend' && r.date).reduce((m, r) => (r.date < m ? r.date : m), c.start);
     const days = to < firstPaid ? [] : U.days(from > firstPaid ? from : firstPaid, to).reverse();
+    // Builders per day: first builder step on that day, first-touch UTM from the campaign's ads.
+    const dBld = {}, bldOk = D.covered('posthog', 'activated_utm_coverage', from, to);
+    for (const r of D.M()) {
+      if (r.source !== 'posthog' || r.metric !== 'ph_activated_utm' || r.dim !== 'utm' || r.date < from || r.date > to) continue;
+      const [source, medium, campaign] = String(r.dim_value || '').split('|');
+      if (isAds({ source, medium, campaign })) dBld[r.date] = (dBld[r.date] || 0) + (Number(r.value) || 0);
+    }
+    // Cost per builder by week (the ads plan, 2026-12-14), Monday to Sunday, every paid campaign of the campaign added up.
+    const monday = (d) => { const t = new Date(`${d}T00:00:00Z`); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+    const weeks = new Map();
+    for (const d of days) {
+      const w = weeks.get(monday(d)) || { week: monday(d), first: d, last: d, spend: 0, accounts: 0, builders: 0 };
+      w.spend += dSpend[d] || 0; w.accounts += dAcc[d] || 0; w.builders += dBld[d] || 0;
+      if (d < w.first) w.first = d;
+      if (d > w.last) w.last = d;
+      weeks.set(w.week, w);
+    }
+    const wRows = [...weeks.values()].sort((a, b) => (a.week < b.week ? 1 : -1));
+    const perBuilder = (w) => (w.builders ? w.spend / w.builders : null);
+    const rule = (w) => (!w.spend ? '<span class="text-muted">No spend</span>'
+      : !w.builders ? (w.spend >= 250 ? U.pill('danger', 'USD 250, no builder') : '<span class="text-muted">No builder yet</span>')
+        : perBuilder(w) < 150 ? U.pill('success', 'Under USD 150') : perBuilder(w) <= 250 ? U.pill('warning', 'USD 150 to 250') : U.pill('danger', 'Over USD 250'));
+    out.weekly = U.card({ title: `Cost per builder by week · paid ${c.name} ads`, sub: `Monday to Sunday · ${win}`, right: U.srcPill('posthog', 'builders'),
+      body: !wRows.length ? U.empty('No campaign weeks in this range', U.esc(startNote)) : !bldOk ? U.awaiting('posthog') : U.table([
+        { t: 'Week', f: (w) => U.esc(`${U.dshort(w.first)} to ${U.dshort(w.last)}`) },
+        { t: 'Spend', num: 1, f: (w) => U.money(w.spend) },
+        { t: 'Accounts', num: 1, f: (w) => (rAcc ? U.fmt(w.accounts) : '–') },
+        { t: 'Builders', num: 1, f: (w) => U.fmt(w.builders) },
+        { t: 'Builders per 100 accounts', num: 1, f: (w) => (w.accounts && rAcc ? (w.builders / w.accounts * 100).toFixed(1) : '–') },
+        { t: 'Cost per builder', num: 1, f: (w) => (w.builders ? U.money(P.cost(w.spend, w.builders)) : '–') },
+        { t: 'Plan rule', f: rule },
+      ], wRows) + `<p class="card-note">Builders = people whose first builder step (finished analysis, imported code, built screens or published an app) fell in the week and whose first-touch UTM is a paid ${U.esc(c.name)} ad: the same steps as the BuilderActivated event sent to Meta, internal excluded. Spend = every paid ${U.esc(c.name)} campaign. Plan rule (ads plan of Dec 14): a line that spends USD 250 without a builder stops; under USD 150 per builder for two weeks it grows 30%; between USD 150 and 250 it holds. A builder can come days after the account, so the latest week reads low.</p>` });
     // GA4 and PostHog take hours to process a day, so today's sessions and accounts read low until the next day's sync.
     const todayNote = days.includes(U.today()) ? `<p class="card-note">Today's numbers (${U.esc(U.today())}) are not final: landing sessions and accounts show tomorrow, after the morning sync, because GA4 and PostHog take several hours to process a day. Google Ads also reports with a few hours of delay.</p>` : '';
     out.daily = U.details(`Paid ${c.name} ads by day`, `${U.fmt(days.length)} ${days.length === 1 ? 'day' : 'days'}`, days.length ? todayNote + U.table([
@@ -683,6 +731,7 @@
       { t: 'Landing sessions', num: 1, f: (d) => (adSessions == null ? '–' : U.fmt(dSess[d] || 0)) },
       { t: 'Accounts', num: 1, f: (d) => (rAcc ? U.fmt(dAcc[d] || 0) : '–') },
       { t: 'Cost per account', num: 1, f: (d) => (dAcc[d] ? U.money(P.cost(dSpend[d] || 0, dAcc[d])) : '–') },
+      { t: 'Builders', num: 1, f: (d) => (bldOk ? U.fmt(dBld[d] || 0) : '–') },
     ], days) : U.empty('No campaign days in this range', U.esc(startNote)));
 
     out.win = win;
@@ -714,6 +763,7 @@
         ? `${k.win} · LATAM = every campaign and visit that is not Rocket, Lovable, Anything.com or Global launch: their campaigns, landings and accounts are read in their own tabs.`
         : `${k.win} · ${A.ui.esc(c.name)} = campaigns starting with ${A.ui.esc(tagOf(c))}, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${A.ui.esc(k.startNote)}`, k.kpis)
       + A.ui.section('Cost per account by ad platform', `${k.win} · each platform's spend ÷ the accounts whose first-touch UTM is its ads · an upper bound: sign-ups that lost the UTM are not counted`, k.costs)
+      + A.ui.section('Cost per builder', `${k.win} · each platform's spend ÷ the people whose first builder step came from its ads, and every paid ${A.ui.esc(c.name)} ad by week against the plan's rule`, k.builderCosts + k.weekly)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, the same as Overview, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + A.ui.section('Details', `Day by day, every paid ${A.ui.esc(c.name)} campaign (Google Ads, Meta, LinkedIn Ads)`, `<div class="detail-group">${k.daily}</div>`),
     acquisition: (c, k) => soon(c)
