@@ -681,7 +681,7 @@
       const n = steps[i] && steps[i].rocketOut;
       if (n > 0) people.push(`${U.fmt(n)} ${n === 1 ? one : many}`);
     });
-    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM in steps 4 to 7 (${people.join(', ')})` : '';
+    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM in steps 4 to 7 (${people.join(', ')})` : '';
     if (!landing && !who) return '';
     return `<p class="card-note">Rocket, Lovable, Anything.com and Global launch have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The overall goal above still counts every account.</p>`;
   }
@@ -831,7 +831,7 @@
         { t: 'Spend per builder', num: 1, f: (r) => (r.spend && r.builders ? U.money(P.cost(r.spend, r.builders)) : '–') },
         { t: 'Projects', num: 1, f: (r) => num(r.projects, r) },
       ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
-        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM: /start, /fr/start, /es-es/start…); LATAM is everything else. On a /start page the region code of the campaign decides first (launch_meta_co… is LATAM, launch_meta_spain… is Global), and with no UTM the page decides: /es/start and the Brazil page are LATAM\'s. No activity yet = the campaign started in these dates and no source has a row for it at the last sync. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, from-emergent…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM: /start, /fr/start, /es-es/start…); LATAM is everything else. On a /start page the region code of the campaign decides first (launch_meta_co… is LATAM, launch_meta_spain… is Global), and with no UTM the page decides: /es/start and the Brazil page are LATAM\'s. No activity yet = the campaign started in these dates and no source has a row for it at the last sync. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
   }
   function render() {
     const U = A.ui, S = A.S;

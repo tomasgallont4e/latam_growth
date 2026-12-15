@@ -218,7 +218,7 @@
       `Instagram and Facebook: no statistics per post yet.${why('instagram')}${why('facebook')} The Meta connector reads daily views only, so per-post numbers need a connector addition.`,
       'Paid pieces: Meta and LinkedIn Ads sync by campaign, not by ad. GA4 sessions by piece (utm_content) are in Acquisition, UTM campaigns by period.',
       'X, YouTube and TikTok: no connector.',
-      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
+      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
     ];
     const sub = rows.length ? `${P.what} published ${U.win(S.from, S.to)} · ranked by ${M.key === 'engagement_rate' ? 'engagement rate' : M.words} · ${U.fmt(ranked.length)} of ${U.fmt(rows.length)} ranked${median != null ? ` · median ${fmtVal(median)}` : ''}` : U.win(S.from, S.to);
     return `<section class="section">${U.card({ cls: P.cls, title: P.title, sub, right: U.srcPill('linkedin', 'per post'), body: `${body}<p class="card-note">${U.esc(notes.join(' '))}</p>` })}</section>`;
