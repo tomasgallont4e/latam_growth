@@ -50,10 +50,6 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // post, email / organizer, x / reply…). It launches with Anything.com on 2026-12-10, with no paid media. from-lovable
   // and /lovable stay for the links Special Services set up in HubSpot. utmLabel = how the tabs name a campaign's UTM
   // rule when it is more than its prefix (prefix stays the name of its LinkedIn boosts: from-lovable-boost · …).
-  // Since 2026-12-15 Lovable also takes the paid Google Search campaigns of campaign 2 (launch 2026-12-17): a campaign
-  // starting from-emergent (from-emergent-search-en, from_emergent…) like from-lovable (from-lovable-search-en, -es, -pt),
-  // so Emergent's spend never reads as LATAM. Its landing also takes the language pages of /ready and /ready/checklist
-  // (/ready/es, /ready/pt, /ready/checklist/es, /ready/checklist/pt), which were counting as LATAM.
   // The global launch (2026-12-11, launch checklist 7.1): a launch_ campaign of a market outside LATAM is its own campaign,
   // so its sign-ups, projects and spend no longer read as LATAM, and the /start pages outside LATAM are its landing. Paid
   // campaigns follow the LATAM names, launch_<network>_<code>_202612 (launch_search_de_202612, launch_meta_co_202612). Every
@@ -130,6 +126,9 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
         { content: 'image-en-continue', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
         { content: 'image-en-switch', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
       ] },
+    // 2026-12-15: the Emergent Google Search campaign is named from-emergent-search-en (the Lovable ones from-lovable-search-en,
+    // -es and -pt), so from-emergent… counts in this campaign too. Its landing also takes the /es and /pt pages of /ready and
+    // /ready/checklist (/ready/es, /ready/pt, /ready/checklist/es, /ready/checklist/pt), which were counting as LATAM.
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utmLabel: 'ready-, from-lovable or from-emergent',
       utm: /^(from[-_](lovable|emergent)([-_]|$)|ready[-_](lovable|emergent|rocket|checklist|report)$)/,
       landing: /^\/(es\/)?(ready(\/checklist)?(\/(es|pt))?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist (with their /es and /pt pages) and /lovable',
@@ -151,7 +150,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'influencer', label: 'Influencers · builder links', rule: 'linkedin, instagram… / influencer / early_builders_co_202611 (each builder shares their own link)', group: 'program' },
     { key: 'meta', label: 'Meta Ads · Instagram and Facebook', rule: 'instagram or facebook / paid_social (paid-social, paid, cpc) / any campaign', group: 'general', platform: 'Meta Ads' },
     { key: 'rocket', label: 'Rocket · from-rocket', rule: 'any source / medium with a campaign starting from-rocket (from-rocket, from-rocket-search-en, from-rocket-search-es, from_rocket…) · Rocket.new users: Google Search ads, Reddit ads (from-rocket-reddit), the /rocket landing, G2', group: 'general', platform: 'Google Ads' },
-    { key: 'lovable', label: 'Lovable · ready-, from-lovable and from-emergent', rule: 'any source / medium with campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report (the Production-Readiness Report for Lovable and Emergent builders, the /ready landing, no paid media), or a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…, the /lovable landing) or from-emergent (from-emergent-search-en…, the paid search for Emergent builders)', group: 'general' },
+    { key: 'lovable', label: 'Lovable · ready-, from-lovable and from-emergent', rule: 'any source / medium with campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report (the Production-Readiness Report for Lovable and Emergent builders, the /ready landing, no paid media), or a campaign starting from-lovable or from-emergent (from-lovable, from-lovable-search-en, from-emergent-search-en, from_lovable…, the /lovable landing)', group: 'general' },
     { key: 'anything', label: 'Anything.com · from-anything', rule: 'any source / medium with a campaign starting from-anything (from-anything, from-anything-search-en, from_anything, from-createanything…) · anything.com users moving to Think4Ever: ads and the /anything landing', group: 'general' },
     { key: 'global', label: 'Global launch · launch_ outside LATAM', rule: 'any source / medium with a launch_ campaign whose country or group code is outside LATAM, or with no code when the page does not make it LATAM (launch_meta_glb_202612, launch_search_arabic_202612, launch_meta_spain_202612…; ar is Argentina and stays LATAM) · the global launch: ads outside LATAM and the /start pages outside LATAM', group: 'general' },
     { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable, Anything.com or the global launch', group: 'general' },
