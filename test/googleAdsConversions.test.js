@@ -13,7 +13,11 @@ function memStore(rows = []) {
   return {
     items,
     list: async (kind) => items.filter((i) => i.kind === kind).map((i) => ({ ...i.data, _k: i.k })),
-    upsert: async (kind, k, data) => { items.push({ kind, k, data }); },
+    upsert: async (kind, k, data) => {
+      const at = items.findIndex((i) => i.kind === kind && i.k === k);
+      if (at >= 0) items[at] = { kind, k, data }; else items.push({ kind, k, data });
+    },
+    remove: async (kind, k) => { const at = items.findIndex((i) => i.kind === kind && i.k === k); if (at >= 0) items.splice(at, 1); },
   };
 }
 
@@ -26,7 +30,8 @@ const visit = (hoursAgo = 30, url = 'https://go.think4ever.com/ready?utm_source=
 const hubspotWith = (map) => async () => new Map(Object.entries(map));
 
 function withEnv(vars, fn) {
-  const keys = ['GOOGLE_ADS_CONVERSIONS', 'GOOGLE_ADS_CONVERSIONS_EVERY_MINUTES', 'GOOGLE_ADS_CONVERSION_ACTION_ID', 'HUBSPOT_TOKEN', ...g.REQUIRED];
+  const keys = ['GOOGLE_ADS_CONVERSIONS', 'GOOGLE_ADS_CONVERSIONS_EVERY_MINUTES', 'GOOGLE_ADS_CONVERSION_ACTION_ID', 'HUBSPOT_TOKEN',
+    'GOOGLE_ADS_CONVERSIONS_API', 'GOOGLE_DATAMANAGER_REFRESH_TOKEN', 'GOOGLE_ADS_LOGIN_CUSTOMER_ID', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'GOOGLE_ADS_API_VERSION', ...g.REQUIRED];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, vars);
@@ -129,7 +134,7 @@ test('HubSpot is not asked when PostHog already has every click', () => withEnv(
   assert.equal(r.eligible, 1);
 }));
 
-test('live: accepted and already existing are recorded as sent, a dead click as failed, a too recent one comes back later', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live' }, async () => {
+test('live (Google Ads API): accepted and already existing are recorded as sent, a dead click as failed, a too recent one comes back later', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live', GOOGLE_ADS_CONVERSIONS_API: 'googleads' }, async () => {
   const store = memStore();
   const emails = ['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'];
   const rows = emails.map((email, i) => row({ uid: `u${i + 1}`, email }));
@@ -162,7 +167,7 @@ test('live: accepted and already existing are recorded as sent, a dead click as 
   assert.ok(!JSON.stringify(store.items).includes('example.com'), 'no e-mail in the store');
 }));
 
-test('live: a run with nothing accepted and only errors that can pass waits before the timer tries again', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live' }, async () => {
+test('live (Google Ads API): a run with nothing accepted and only errors that can pass waits before the timer tries again', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live', GOOGLE_ADS_CONVERSIONS_API: 'googleads' }, async () => {
   assert.equal(g.due(NOW), true);
   const upload = async () => ({ partialFailureError: { details: [{ errors: [{ errorCode: { conversionUploadError: 'TOO_RECENT_CONVERSION_ACTION' }, location: { fieldPathElements: [{ fieldName: 'conversions', index: '0' }] } }] }] } });
   const r = await g.run({ store: memStore(), rows: [row()], now: NOW, action: ACTION, hubspot: hubspotWith({ 'ana@example.com': visit() }), upload });
@@ -201,7 +206,130 @@ test('partial failures: index as text or missing (first conversion); error codes
   assert.deepEqual(g.errorCodes([{ errors: [{ errorCode: { authorizationError: 'USER_PERMISSION_DENIED' } }] }]), ['USER_PERMISSION_DENIED']);
 });
 
-test('upload: one request with partialFailure, tokens in headers, a failed request throws with its error codes', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CUSTOMER_ID: '931-161-4388', GOOGLE_ADS_LOGIN_CUSTOMER_ID: '111-222-3333', GOOGLE_ADS_API_VERSION: 'v22' }, async () => {
+test('Data Manager is the default API; GOOGLE_ADS_CONVERSIONS_API=googleads selects the Google Ads API', () => withEnv({}, () => {
+  assert.equal(g.api(), 'datamanager');
+  process.env.GOOGLE_ADS_CONVERSIONS_API = 'GoogleAds';
+  assert.equal(g.api(), 'googleads');
+  assert.ok(!g.REQUIRED.includes('GOOGLE_ADS_DEVELOPER_TOKEN'), 'Data Manager needs no developer token');
+}));
+
+const dmFetch = (answer, calls = []) => async (url, opts = {}) => {
+  calls.push({ url, opts });
+  if (url.includes('oauth2')) return { ok: true, status: 200, json: async () => ({ access_token: 'AT' }) };
+  return answer(url, opts);
+};
+
+test('Data Manager ingest: destination, events with gclid and RFC 3339 time, its own refresh token; a 400 names the events', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CUSTOMER_ID: '931-161-4388', GOOGLE_ADS_LOGIN_CUSTOMER_ID: '111-222-3333', GOOGLE_DATAMANAGER_REFRESH_TOKEN: 'dm-refresh' }, async () => {
+  const calls = [];
+  const conv = g.buildConversion(row({ ts: Date.parse('2026-12-16T15:04:05Z') / 1000 }), { gclid: 'CjA', clickTs: ago(30) }, ACTION);
+  const res = await g.ingestToDataManager([conv], { validateOnly: true, fetchFn: dmFetch(() => ({ ok: true, status: 200, text: async () => '{"requestId":"r-1"}' }), calls) });
+  assert.equal(res.requestId, 'r-1');
+  assert.match(calls[0].opts.body, /refresh_token=dm-refresh/);
+  const up = calls[1];
+  assert.equal(up.url, 'https://datamanager.googleapis.com/v1/events:ingest');
+  assert.equal(up.opts.headers.Authorization, 'Bearer AT');
+  assert.equal(up.opts.headers['developer-token'], undefined);
+  assert.deepEqual(JSON.parse(up.opts.body), {
+    destinations: [{ operatingAccount: { accountType: 'GOOGLE_ADS', accountId: '9311614388' }, productDestinationId: '777', loginAccount: { accountType: 'GOOGLE_ADS', accountId: '1112223333' } }],
+    events: [{ adIdentifiers: { gclid: 'CjA' }, eventTimestamp: '2026-12-16T15:04:05Z', transactionId: 'reg_u1', eventSource: 'WEB' }],
+    validateOnly: true,
+  });
+  const bad = dmFetch(() => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Invalid gclid CjAbcdefghijklmnopqrstuvwxyz', details: [
+    { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'INVALID_ARGUMENT' },
+    { '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'events[1].ad_identifiers.gclid', description: 'bad', reason: 'INVALID_GCLID' }] },
+  ] } }) }));
+  const err = await g.ingestToDataManager([conv, conv], { fetchFn: bad }).then(() => null, (e) => e);
+  assert.equal(err.status, 400);
+  assert.equal(err.indices.get(1), 'INVALID_GCLID');
+  assert.ok(!err.message.includes('CjAbcdefghijklmnopqrstuvwxyz'), 'no click id in the error');
+  // Without a manager account there is no loginAccount.
+  delete process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
+  assert.deepEqual(g.dmDestination(ACTION), { operatingAccount: { accountType: 'GOOGLE_ADS', accountId: '9311614388' }, productDestinationId: '777' });
+}));
+
+test('live (Data Manager): sent accounts wait as pending; the next run settles them from the request status', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live' }, async () => {
+  const store = memStore();
+  const emails = ['a@example.com', 'b@example.com', 'c@example.com'];
+  const rows = emails.map((email, i) => row({ uid: `u${i + 1}`, email }));
+  const hub = Object.fromEntries(emails.map((e) => [e, visit()]));
+  const sends = [];
+  const upload = async (conversions, opts) => { sends.push({ conversions, opts }); return { requestId: `req-${sends.length}` }; };
+  const processing = async () => ({ requestStatusPerDestination: [{ requestStatus: 'PROCESSING' }] });
+  const first = await g.run({ store, rows, now: NOW, action: ACTION, hubspot: hubspotWith(hub), upload, status: processing });
+  assert.equal(first.api, 'datamanager');
+  assert.equal(sends[0].opts.validateOnly, false);
+  assert.equal(first.sent, 3);
+  assert.equal(first.pending, 3);
+  assert.equal(first.accepted, 0);
+  const pend = store.items.filter((i) => i.kind === g.STORE_KIND);
+  assert.deepEqual(pend.map((i) => [i.k, i.data.state, i.data.request_id, i.data.index]), [['u1', 'pending', 'req-1', 0], ['u2', 'pending', 'req-1', 1], ['u3', 'pending', 'req-1', 2]]);
+  // Still processing an hour later: nothing goes again.
+  const second = await g.run({ store, rows, now: NOW + 3600e3, action: ACTION, hubspot: hubspotWith(hub), upload, status: processing });
+  assert.equal(second.waiting, 3);
+  assert.equal(sends.length, 1);
+  // Then Google answers: u1 in, u2's click does not exist, u3 too recent (goes again in this same run).
+  const status = async (id) => {
+    assert.equal(id, 'req-1');
+    return { requestStatusPerDestination: [{ requestStatus: 'PARTIAL_SUCCESS', errorInfo: { errorCounts: [
+      { reason: 'PROCESSING_ERROR_REASON_CLICK_NOT_FOUND', recordCount: '1', recordIndices: [1] },
+      { reason: 'PROCESSING_ERROR_REASON_TOO_RECENT_CLICK', recordCount: '1', recordIndices: ['2'] },
+    ] } }] };
+  };
+  const third = await g.run({ store, rows, now: NOW + 2 * 3600e3, action: ACTION, hubspot: hubspotWith(hub), upload, status });
+  assert.equal(third.accepted, 1);
+  assert.equal(third.failed, 1);
+  assert.equal(third.retry_later, 1);
+  assert.deepEqual(third.errors, { CLICK_NOT_FOUND: 1, TOO_RECENT_CLICK: 1 });
+  assert.deepEqual(sends[1].conversions.map((c) => c.orderId), ['reg_u3']);
+  const state = Object.fromEntries(store.items.filter((i) => i.kind === g.STORE_KIND).map((i) => [i.k, i.data.state]));
+  assert.deepEqual(state, { u1: 'accepted', u3: 'pending' });
+  assert.deepEqual(store.items.filter((i) => i.kind === g.FAIL_KIND).map((i) => [i.k, i.data.error]), [['u2', 'CLICK_NOT_FOUND']]);
+  assert.ok(!JSON.stringify(store.items).includes('example.com'), 'no e-mail in the store');
+}));
+
+test('Data Manager settle: no answer after 48 hours sends again; a duplicate counts as in; unnamed errors send again', () => withEnv({ ...ALL_VARS }, async () => {
+  const sentAt = new Date(NOW - 49 * 3600e3).toISOString();
+  const store = memStore([
+    { kind: g.STORE_KIND, k: 'u1', data: { state: 'pending', request_id: 'old', index: 0, order_id: 'reg_u1', sent_at: sentAt } },
+    { kind: g.STORE_KIND, k: 'u2', data: { state: 'pending', request_id: 'dup', index: 0, order_id: 'reg_u2', sent_at: sentAt } },
+    { kind: g.STORE_KIND, k: 'u3', data: { state: 'pending', request_id: 'loose', index: 0, order_id: 'reg_u3', sent_at: sentAt } },
+    { kind: g.STORE_KIND, k: 'u4', data: { state: 'accepted', order_id: 'reg_u4' } },
+  ]);
+  const answers = {
+    old: { requestStatusPerDestination: [{ requestStatus: 'PROCESSING' }] },
+    dup: { requestStatusPerDestination: [{ requestStatus: 'FAILED', errorInfo: { errorCounts: [{ reason: 'PROCESSING_ERROR_REASON_DUPLICATE_TRANSACTION_ID', recordCount: '1' }] } }] },
+    loose: { requestStatusPerDestination: [{ requestStatus: 'PARTIAL_SUCCESS', errorInfo: { errorCounts: [{ reason: 'PROCESSING_ERROR_REASON_INTERNAL_ERROR', recordCount: '1' }] } }] },
+  };
+  const out = await g.settlePending({ store, status: async (id) => answers[id], now: NOW });
+  assert.equal(out.accepted, 1);
+  assert.equal(out.retry, 2);
+  assert.deepEqual(store.items.map((i) => [i.k, i.data.state, i.data.note]), [['u2', 'accepted', 'DUPLICATE_TRANSACTION_ID'], ['u4', 'accepted', undefined]]);
+}));
+
+test('live (Data Manager): a 400 that names an event sets it aside and sends the rest once; a 403 waits before the timer tries again', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CONVERSIONS: 'live' }, async () => {
+  const store = memStore();
+  const emails = ['a@example.com', 'b@example.com'];
+  const rows = emails.map((email, i) => row({ uid: `u${i + 1}`, email }));
+  const hub = Object.fromEntries(emails.map((e) => [e, visit()]));
+  const sends = [];
+  const upload = async (conversions) => {
+    sends.push(conversions.map((c) => c.orderId));
+    if (sends.length === 1) throw Object.assign(new Error('Data Manager 400'), { status: 400, indices: new Map([[0, 'INVALID_GCLID']]) });
+    return { requestId: 'req-2' };
+  };
+  const r = await g.run({ store, rows, now: NOW, action: ACTION, hubspot: hubspotWith(hub), upload, status: async () => ({}) });
+  assert.deepEqual(sends, [['reg_u1', 'reg_u2'], ['reg_u2']]);
+  assert.equal(r.failed, 1);
+  assert.equal(r.pending, 1);
+  assert.deepEqual(store.items.map((i) => [i.kind, i.k]), [[g.FAIL_KIND, 'u1'], [g.STORE_KIND, 'u2']]);
+  assert.equal(store.items[1].data.index, 0, 'index inside the request that carried it');
+  const denied = async () => { throw Object.assign(new Error('Data Manager 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT'), { status: 403, indices: new Map() }); };
+  await assert.rejects(g.run({ store: memStore(), rows, now: NOW, action: ACTION, hubspot: hubspotWith(hub), upload: denied, status: async () => ({}) }), /403/);
+  assert.equal(g.due(NOW + 3600e3), false);
+  assert.equal(g.due(NOW + 3 * 3600e3 + 1), true);
+}));
+
+test('upload (Google Ads API): one request with partialFailure, tokens in headers, a failed request throws with its error codes', () => withEnv({ ...ALL_VARS, GOOGLE_ADS_CUSTOMER_ID: '931-161-4388', GOOGLE_ADS_LOGIN_CUSTOMER_ID: '111-222-3333', GOOGLE_ADS_API_VERSION: 'v22' }, async () => {
   const calls = [];
   const fetchFn = async (url, opts) => {
     calls.push({ url, opts });
