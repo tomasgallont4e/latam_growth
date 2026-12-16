@@ -27,6 +27,7 @@ const dailyFunnel = require('./lib/dailyFunnel');
 const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
+const gadsConversions = require('./lib/googleAdsConversions');
 const { separateRocket } = require('./lib/latamScope');
 const adsSync = require('./lib/adsSync');
 const campaignMap = require('./lib/campaignMap');
@@ -259,6 +260,25 @@ app.post('/api/capi/run', async (req, res) => {
   if (missing.length) return res.status(409).json({ error: `Service variables not set: ${missing.join(', ')}` });
   try { res.json(await runCapi({ forceDry: req.body && req.body.dry === true })); }
   catch (e) { console.error('capi', e.message); res.status(e.status || 502).json({ error: String(e.message).slice(0, 300) }); }
+});
+
+// Google Ads offline conversions (account_created per new account with a Google click id). Admin only (POST).
+// {"dry": true} previews what would be uploaded; otherwise the mode is GOOGLE_ADS_CONVERSIONS (lib/googleAdsConversions.js).
+let gadsConversionsRunning = false;
+async function runGoogleAdsConversions(opts = {}) {
+  if (gadsConversionsRunning) throw Object.assign(new Error('Google Ads conversions job already running'), { status: 409 });
+  gadsConversionsRunning = true;
+  try { return await gadsConversions.run({ store, ...opts }); }
+  finally { gadsConversionsRunning = false; }
+}
+app.post('/api/gads-conversions/run', async (req, res) => {
+  const dry = !!(req.body && req.body.dry === true);
+  const need = dry ? ['POSTHOG_HOST', 'POSTHOG_PROJECT_ID', 'POSTHOG_API_KEY'] : gadsConversions.REQUIRED;
+  const missing = need.filter((name) => !String(process.env[name] || '').trim());
+  if (missing.length) return res.status(409).json({ error: `Service variables not set: ${missing.join(', ')}` });
+  if (!dry && gadsConversions.mode() === 'off') return res.status(409).json({ error: 'GOOGLE_ADS_CONVERSIONS is off; send {"dry": true} for a preview' });
+  try { const r = await runGoogleAdsConversions({ forceDry: dry }); console.log(gadsConversions.logLine(r)); res.json(r); }
+  catch (e) { console.error('gads conversions', e.message); res.status(e.status || 502).json({ error: String(e.message).slice(0, 300) }); }
 });
 
 app.post('/api/sync/:source', async (req, res) => {
@@ -613,6 +633,11 @@ async function autoSync() {
     try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
+  // Then: new accounts with a Google click id to Google Ads (only in test or live mode, see GOOGLE_ADS_CONVERSIONS).
+  if (gadsConversions.due()) {
+    try { const r = await runGoogleAdsConversions(); console.log(gadsConversions.logLine(r)); }
+    catch (e) { console.error('gads conversions', e.message); }
+  }
   // Last: which campaign each section read in the last 3 days (lib/campaignMap.js), names and sums only.
   try {
     const map = campaignMap.campaignMap({ metrics: await store.list('metric'), snapshots: await store.list('snapshot') });
@@ -649,4 +674,7 @@ async function autoSync() {
   // New accounts to Meta on their own timer too (CAPI_EVERY_MINUTES, default 30), so they arrive within
   // about half an hour instead of in 6-hour batches. One run at a time; capi_sent prevents resends.
   metaCapi.startSchedule({ runJob: () => runCapi() });
+  // New accounts with a Google click id to Google Ads on their own timer (GOOGLE_ADS_CONVERSIONS_EVERY_MINUTES,
+  // default 60). One run at a time; gads_conv_sent prevents resends.
+  gadsConversions.startSchedule({ runJob: () => runGoogleAdsConversions() });
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });
