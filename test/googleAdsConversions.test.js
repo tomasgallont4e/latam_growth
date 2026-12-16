@@ -242,6 +242,9 @@ test('Data Manager ingest: destination, events with gclid and RFC 3339 time, its
   assert.equal(err.status, 400);
   assert.equal(err.indices.get(1), 'INVALID_GCLID');
   assert.ok(!err.message.includes('CjAbcdefghijklmnopqrstuvwxyz'), 'no click id in the error');
+  assert.match(err.message, /^Data Manager 400 INVALID_ARGUMENT /, "Google's reason stays");
+  const scope = dmFetch(() => ({ ok: false, status: 403, text: async () => JSON.stringify({ error: { status: 'PERMISSION_DENIED', details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } }) }));
+  await assert.rejects(g.ingestToDataManager([conv], { fetchFn: scope }), /403 ACCESS_TOKEN_SCOPE_INSUFFICIENT/);
   // Without a manager account there is no loginAccount.
   delete process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID;
   assert.deepEqual(g.dmDestination(ACTION), { operatingAccount: { accountType: 'GOOGLE_ADS', accountId: '9311614388' }, productDestinationId: '777' });
