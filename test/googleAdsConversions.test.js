@@ -113,6 +113,13 @@ test('off: nothing runs, not even the PostHog query; forceDry still previews', (
   const p = await g.run({ store: memStore(), forceDry: true, rows: [row()], now: NOW, hubspot: hubspotWith({ 'ana@example.com': visit() }) });
   assert.equal(p.mode, 'dry');
   assert.equal(p.eligible, 1);
+  let opts;
+  const store = memStore();
+  const v = await g.run({ store, forceTest: true, rows: [row()], now: NOW, action: ACTION, hubspot: hubspotWith({ 'ana@example.com': visit() }), upload: async (c, o) => { opts = o; return { results: [{}] }; } });
+  assert.equal(v.mode, 'test');
+  assert.equal(opts.validateOnly, true);
+  assert.equal(v.accepted, 1);
+  assert.equal(store.items.length, 0, 'a validateOnly check records nothing');
 }));
 
 test('HubSpot is not asked when PostHog already has every click', () => withEnv({ GOOGLE_ADS_CONVERSIONS: 'dry' }, async () => {

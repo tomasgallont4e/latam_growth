@@ -263,7 +263,8 @@ app.post('/api/capi/run', async (req, res) => {
 });
 
 // Google Ads offline conversions (account_created per new account with a Google click id). Admin only (POST).
-// {"dry": true} previews what would be uploaded; otherwise the mode is GOOGLE_ADS_CONVERSIONS (lib/googleAdsConversions.js).
+// {"dry": true} previews what would be uploaded, {"validate": true} has Google check the uploads (validateOnly) without
+// storing them; otherwise the mode is GOOGLE_ADS_CONVERSIONS (lib/googleAdsConversions.js).
 let gadsConversionsRunning = false;
 async function runGoogleAdsConversions(opts = {}) {
   if (gadsConversionsRunning) throw Object.assign(new Error('Google Ads conversions job already running'), { status: 409 });
@@ -273,11 +274,12 @@ async function runGoogleAdsConversions(opts = {}) {
 }
 app.post('/api/gads-conversions/run', async (req, res) => {
   const dry = !!(req.body && req.body.dry === true);
+  const validate = !dry && !!(req.body && req.body.validate === true);
   const need = dry ? ['POSTHOG_HOST', 'POSTHOG_PROJECT_ID', 'POSTHOG_API_KEY'] : gadsConversions.REQUIRED;
   const missing = need.filter((name) => !String(process.env[name] || '').trim());
   if (missing.length) return res.status(409).json({ error: `Service variables not set: ${missing.join(', ')}` });
-  if (!dry && gadsConversions.mode() === 'off') return res.status(409).json({ error: 'GOOGLE_ADS_CONVERSIONS is off; send {"dry": true} for a preview' });
-  try { const r = await runGoogleAdsConversions({ forceDry: dry }); console.log(gadsConversions.logLine(r)); res.json(r); }
+  if (!dry && !validate && gadsConversions.mode() === 'off') return res.status(409).json({ error: 'GOOGLE_ADS_CONVERSIONS is off; send {"dry": true} or {"validate": true}' });
+  try { const r = await runGoogleAdsConversions({ forceDry: dry, forceTest: validate }); console.log(gadsConversions.logLine(r)); res.json(r); }
   catch (e) { console.error('gads conversions', e.message); res.status(e.status || 502).json({ error: String(e.message).slice(0, 300) }); }
 });
 
