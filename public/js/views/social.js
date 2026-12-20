@@ -95,6 +95,48 @@
       `${tiles}<p class="card-note">Posts are filtered by publication date. Their statistics are lifetime snapshots, not daily performance; content clicks are not proven outbound site visits.</p><div class="detail-group" style="margin-top:16px">${U.details('LinkedIn posts', `${(posts.rows || []).length} posts in snapshot`, table)}</div>`);
   }
 
+  // YouTube channel (connector lib/youtube.js, added 2026-12-20): subscribers, views, minutes and retention for the
+  // selected range, thumbnail impressions and CTR once the Reporting API reach job writes its first report, and a
+  // table per video (window of the last sync, not the selected range).
+  function youtubeChannel() {
+    const U = A.ui, D = A.D, S = A.S;
+    const rows = A.D.M().filter((r) => r.source === 'youtube');
+    // Impressions start with the first Reporting API report, so the CTR covers only the days that have one.
+    const videos = D.snap('youtube', 'videos');
+    const cov = D.snap('youtube', 'reach_coverage');
+    if (!rows.length && !videos) return '';
+    const inRange = (r) => r.date >= S.from && r.date <= S.to;
+    const subs = rows.filter((r) => r.metric === 'subscribers').sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const views = D.sum('youtube', 'yt_views');
+    const byDay = (metric) => Object.fromEntries(rows.filter((r) => r.metric === metric && inRange(r)).map((r) => [r.date, r.value]));
+    const v = byDay('yt_views'), pct = byDay('yt_avg_view_pct');
+    let w = 0, wv = 0;
+    for (const [d, n] of Object.entries(v)) if (pct[d] != null && n) { w += n * pct[d]; wv += n; }
+    const imp = D.sum('youtube', 'yt_impressions'), clicks = D.sum('youtube', 'yt_impression_clicks');
+    const reach = cov && cov.rows && cov.rows[0];
+    const reachNote = reach && !reach.available ? (reach.reason || 'Reach report not available yet.') : 'Thumbnail impressions and CTR as YouTube Studio reports them.';
+    const period = U.win(S.from, S.to);
+    const cards = [
+      U.kpi({ label: 'Subscribers', source: 'YouTube', value: U.fmt(subs ? subs.value : null), compare: subs ? `Latest total · on ${U.dshort(subs.date)}` : period }),
+      U.kpi({ label: 'Views', source: 'YouTube', value: U.fmt(views), compare: `Total in period · ${period}` }),
+      U.kpi({ label: 'Minutes watched', source: 'YouTube', value: U.fmt(D.sum('youtube', 'yt_minutes_watched')), compare: `Total in period · ${period}` }),
+      U.kpi({ label: 'Average view percentage', source: 'YouTube', value: wv ? U.pct(w / wv / 100) : U.fmt(null), compare: 'Retention, weighted by daily views' }),
+      U.kpi({ label: 'Thumbnail impressions', source: 'YouTube', value: U.fmt(imp || null), compare: imp ? `Total in period · ${period}` : 'Waiting for the first reach report' }),
+      U.kpi({ label: 'Impressions CTR', source: 'YouTube', value: imp ? U.pct(clicks / imp) : U.fmt(null), compare: 'Clicks on the thumbnail / impressions' }),
+    ];
+    const table = videos ? U.table([
+      { t: 'Published', f: (r) => `<span class="mono">${r.published ? U.dshort(r.published) : '\u2014'}</span>` },
+      { t: 'Video', f: (r) => `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(r.video_id)}" target="_blank" rel="noopener">${U.esc(r.title)}</a>` },
+      { t: 'Views', num: 1, f: (r) => U.fmt(r.views) }, { t: 'Minutes watched', num: 1, f: (r) => U.fmt(r.minutes_watched) },
+      { t: 'Avg. view %', num: 1, f: (r) => (r.avg_view_pct == null ? U.fmt(null) : U.pct(r.avg_view_pct / 100)) },
+      { t: 'Impressions', num: 1, f: (r) => U.fmt(r.impressions) }, { t: 'CTR', num: 1, f: (r) => U.pct(r.ctr) },
+      { t: 'Likes', num: 1, f: (r) => U.fmt(r.likes) }, { t: 'Comments', num: 1, f: (r) => U.fmt(r.comments) },
+    ], videos.rows || []) : '';
+    const channel = reach && reach.channel ? U.esc(reach.channel) : 'Brand channel';
+    return U.section('YouTube channel', `${channel} · ${period}`,
+      `${U.kpiRow(cards, 3)}<p class="card-note">${U.esc(reachNote)} Retention is the average share of each video watched.</p>${videos ? `<div class="detail-group" style="margin-top:16px">${U.details('YouTube videos', `${(videos.rows || []).length} videos with views · ${U.win(videos.from, videos.to)}`, table)}</div>` : ''}`);
+  }
+
   // Top and bottom content (added 2026-12-04 for Publicidad): which pieces work and which do not, network by network.
   // Only LinkedIn page posts carry statistics per post today (lib/connectors.js, snapshot linkedin/posts). They are
   // lifetime numbers, so a recent post keeps growing. Posts published in the selected dates are ranked by LinkedIn's
@@ -377,6 +419,7 @@
       + `<section class="section">${chart}</section>`
       + topContent()
       + linkedinOrganic()
+      + youtubeChannel()
       + U.section('Details', 'Campaign tables per platform', details);
   }
   // Preview (asked in the 2026-12-04 meeting, "que se vea el asset"): LinkedIn's own embed of the post, the asset as people
@@ -419,6 +462,7 @@
   }
   function mount(el) { bindPosts(el, 'social'); }
   A.postsCard = (scope) => topContent(scope);
+  A.youtubeCard = youtubeChannel;
   A.bindPosts = bindPosts;
   A.views.social = { title: 'Social and Paid', render, mount };
 })(window.App);

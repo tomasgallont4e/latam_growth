@@ -672,7 +672,8 @@
     conversion: (c, k) => soon(c)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + (A.landingCards ? A.ui.section('Sign-up attempts', `Whether each origin of ${A.ui.esc(c.name)} visits tries to sign up (GA4, the dates picked)`, A.landingCards.attempts(c.key)) : ''),
-    social: (c) => soon(c) + pieces(c) + (A.postsCard ? A.postsCard(c.key) : ''),
+    // The YouTube channel is Think4ever Latam, so its card shows on LATAM's Social tab (views/social.js A.youtubeCard).
+    social: (c) => soon(c) + pieces(c) + (A.postsCard ? A.postsCard(c.key) : '') + (c.key === 'latam' && A.youtubeCard ? A.youtubeCard() : ''),
     landing: (c, k) => soon(c)
       + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
       + (A.landingScope ? A.landingScope(c.key) : ''),
