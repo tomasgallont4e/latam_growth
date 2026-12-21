@@ -13,6 +13,9 @@
   const SORTS = [['gained', 'Most views in the dates'], ['watch', 'Most watch time in the dates'], ['views', 'Most views ever'], ['newest', 'Newest first'], ['engagement', 'Highest engagement'], ['likes', 'Most likes'], ['comments', 'Most comments']];
   // YouTube Analytics (the owner numbers of the dates), when connected: per video, a video without views in the dates has no row.
   const AN = () => (YT.data && YT.data.analytics && YT.data.analytics.data) || null;
+  // Impressions and thumbnail CTR (Reporting API reach files, lib/youtubeAnalytics.js), when YouTube has written them.
+  const RE = () => { const a = AN(); return a && a.reach && a.reach.available ? a.reach : null; };
+  const reachOf = (v) => { const r = RE(); return (r && r.videos[v.id]) || null; };
   const an = (v) => { const a = AN(); return a ? a.videos[v.id] || { views: 0, minutes: 0, avg_duration: null, avg_pct: null, subs_gained: 0, subs_lost: 0, likes: 0, comments: 0, shares: 0 } : null; };
   const hours = (m) => (m == null ? '–' : `${A.ui.fmt(Math.round((m / 60) * 10) / 10)} h`);
   const SOURCES = { YT_SEARCH: 'YouTube search', RELATED_VIDEO: 'Suggested videos', SHORTS: 'Shorts feed', SUBSCRIBER: 'Browse features (home, subscriptions)', EXT_URL: 'External sites and apps', NO_LINK_OTHER: 'Direct or unknown', NO_LINK_EMBEDDED: 'Embedded, no link', YT_CHANNEL: 'Channel pages', YT_OTHER_PAGE: 'Other YouTube features', PLAYLIST: 'Playlists', YT_PLAYLIST_PAGE: 'Playlist pages', NOTIFICATION: 'Notifications', ADVERTISING: 'YouTube ads', END_SCREEN: 'End screens', ANNOTATION: 'Cards and annotations', CAMPAIGN_CARD: 'Campaign cards', HASHTAGS: 'Hashtag pages', SOUND_PAGE: 'Sound pages', PRODUCT_PAGE: 'Product pages', LIVE_REDIRECT: 'Live redirects', VIDEO_REMIXES: 'Remixes', SHORTS_CONTENT_LINKS: 'Links in Shorts', IMMERSIVE_LIVE: 'Live (immersive)', PROMOTED: 'Promoted' };
@@ -86,6 +89,7 @@
       { t: 'Average view', num: 1, f: (v) => (an(v).avg_duration == null ? '–' : `${U.duration(an(v).avg_duration)}<span class="change-sub">${an(v).avg_pct == null ? '' : `${U.fmt(Math.round(an(v).avg_pct))}% of the video`}</span>`) },
       { t: 'Subscribers', num: 1, f: (v) => { const x = an(v), n = (x.subs_gained || 0) - (x.subs_lost || 0); return x.subs_gained || x.subs_lost ? `${n >= 0 ? '+' : '−'}${U.fmt(Math.abs(n))}<span class="change-sub">+${U.fmt(x.subs_gained || 0)} −${U.fmt(x.subs_lost || 0)}</span>` : '0'; } },
       { t: 'Shares', num: 1, f: (v) => U.fmt(an(v).shares) },
+      ...(RE() ? [{ t: 'Impressions', num: 1, f: (v) => { const x = reachOf(v); return x ? `${U.fmt(x.impressions)}<span class="change-sub">${x.ctr == null ? '' : `${U.pct(x.ctr)} CTR`}</span>` : '–'; } }] : []),
       { t: 'Views ever', num: 1, f: (v) => U.fmt(v.views) },
       { t: 'Likes', num: 1, f: (v) => U.fmt(v.likes) },
       { t: 'Comments', num: 1, f: (v) => U.fmt(v.comments) },
@@ -161,7 +165,9 @@
         U.kpi({ label: 'Average view', source: 'YouTube Analytics', value: U.duration(t.avg_duration), compare: t.avg_pct == null ? '' : `${U.fmt(Math.round(t.avg_pct))}% of the video on average` }),
         U.kpi({ label: 'Subscribers in the dates', source: 'YouTube Analytics', value: `${net >= 0 ? '+' : '−'}${U.fmt(Math.abs(net))}`, compare: `+${U.fmt(t.subs_gained || 0)} gained · −${U.fmt(t.subs_lost || 0)} lost` }),
         U.kpi({ label: 'Shares', source: 'YouTube Analytics', value: U.fmt(t.shares || 0), compare: `${U.fmt(t.likes || 0)} likes · ${U.fmt(t.comments || 0)} comments in the dates` }),
-      ], 4);
+        U.kpi({ label: 'Thumbnail impressions', source: 'YouTube Reporting', value: RE() ? U.fmt(RE().impressions) : '–', compare: RE() ? `Data up to ${esc(U.dshort(RE().last_day))} · ${U.fmt(RE().files)} daily files` : 'Waiting for YouTube\'s first reach file' }),
+        U.kpi({ label: 'Impressions CTR', source: 'YouTube Reporting', value: RE() && RE().ctr != null ? U.pct(RE().ctr) : '–', compare: 'Views from a thumbnail click / impressions' }),
+      ], 3);
       const bars = (list, name) => {
         if (!list) return U.empty('YouTube did not return this', 'The rest of the page is unaffected.', 'circle-info');
         const tot = list.reduce((x, r) => x + (r.views || 0), 0);
@@ -186,8 +192,11 @@
         : `Click a title to open it on YouTube. "In the dates" = ${esc(U.win(S.from, S.to))} in UTC days${w.usable ? ` (counts of ${esc(U.dshort(w.base))} to ${esc(U.dshort(w.end))})` : ''}.${partial}`,
       body: `${tools}<div class="yt-table">${table()}</div>${linkNote}`,
     });
+    const reachInfo = ad && ad.reach;
     const missing = ad
-      ? U.card({ title: 'Not in this page', sub: 'What YouTube Analytics does not give', body: '<p class="card-note">Impressions and thumbnail click-through rate: YouTube gives them only in YouTube Studio and in the Reporting API\'s daily files, which this page does not read. Revenue is not read either.</p>' })
+      ? (RE()
+        ? U.card({ title: 'Impressions and CTR', sub: 'From the YouTube Reporting API reach files', body: '<p class="card-note">Thumbnail impressions on YouTube (home, search, suggested, subscriptions) and the share that turned into a view. YouTube writes one file per day, about two days late, so the last days of the dates may not have impressions yet. Revenue is not read.</p>' })
+        : U.card({ title: 'Impressions and CTR not loaded yet', sub: 'YouTube Reporting API', body: `<p class="card-note"><b>${esc((reachInfo && reachInfo.reason) || 'No answer from YouTube yet.')}</b></p><p class="card-note">The rest of the page does not depend on it. Revenue is not read.</p>` }))
       : AS.configured
       ? U.card({ title: 'YouTube Analytics is not reading', sub: AS.checked_at ? `Checked ${esc(U.when(AS.checked_at))}` : 'Not checked yet', body: `<p class="card-note"><b>${esc((d.analytics && d.analytics.error) || AS.error || 'No answer from YouTube yet.')}</b></p><p class="card-note">The public numbers above still update every hour.</p>` })
       : U.card({
