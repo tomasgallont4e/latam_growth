@@ -22,13 +22,31 @@ const targets = require('./lib/targets');
 const funnels = require('./lib/funnels');
 // Read-only readers (approved exceptions #143 / #149) and the Daily Landing Funnel (stored rows only).
 const productMetrics = require('./lib/productMetrics');
+const productPeople = require('./lib/productPeople');
 const ga4Range = require('./lib/ga4Range');
 const dailyFunnel = require('./lib/dailyFunnel');
 const monthReview = require('./lib/monthReview');
 const assistant = require('./lib/assistant');
 const metaCapi = require('./lib/metaCapi');
+const gadsConversions = require('./lib/googleAdsConversions');
 const { separateRocket } = require('./lib/latamScope');
+const adsSync = require('./lib/adsSync');
 const campaignMap = require('./lib/campaignMap');
+const changeLog = require('./lib/changeLog');
+const freshness = require('./lib/freshness');
+const campaignLinks = require('./lib/campaignLinks');
+const adRegister = require('./lib/adRegister');
+const adResults = require('./lib/adResults');
+const records = require('./lib/records');
+// Analyst list group D (2026-12-16): customer path and return, hours, warnings, tracking health.
+const customerPath = require('./lib/customerPath');
+const hourly = require('./lib/hourly');
+const warnings = require('./lib/warnings');
+const trackingHealth = require('./lib/trackingHealth');
+const numberHistory = require('./lib/numberHistory');
+const youtube = require('./lib/youtube');
+const ytAnalytics = require('./lib/youtubeAnalytics');
+const channelsLib = require('./public/js/channels');
 const allowAssistantQuestion = assistant.createLimiter({ max: 10, windowMs: 60 * 1000 });
 
 const app = express();
@@ -57,12 +75,18 @@ app.use('/api', (req, res, next) => {
 
 async function sourcesView() {
   const live = Object.fromEntries((await store.list('source')).map((s) => [s._k, s]));
+  // What each source sent for its last days, load after load (lib/freshness.js): which days are final.
+  const seen = Object.fromEntries((await store.list('dayseen')).map((s) => [s._k, s]));
   return CATALOG.map((c) => {
     const l = live[c.key] || {};
     return {
       key: c.key, name: c.name, area: c.area, provides: c.provides, connect: c.connect, env: c.env,
       state: l.state || c.state, note: l.note || c.note, last_sync: l.last_sync || '', window: l.window || '',
       auto: configured(c.key),
+      // The last whole day in the dashboard (lib/freshness.js) and what the change log read (lib/changeLog.js).
+      complete: freshness.completeThrough(c.key, { last_sync: l.last_sync, window: l.window, day_tz: l.day_tz }, seen[c.key]),
+      ...(l.change_log ? { change_log: l.change_log } : {}),
+      ...(adsSync.ADS_SOURCES.includes(c.key) ? { ads: { ...adsSync.settings(), last_full: l.last_full || '', full_from: l.full_from || '', mode: l.sync_mode || '', delta_from: l.delta_from || '' } } : {}),
     };
   });
 }
@@ -78,6 +102,8 @@ app.get('/api/data', async (req, res, next) => {
       notes: clean(await store.list('note')),
       sources: await sourcesView(),
       synclog: clean(await store.list('synclog')).slice(-30).reverse(),
+      // Change log of the ad platforms: the last 90 days, newest first, 1,500 at most (lib/changeLog.js).
+      changes: changeLog.forView(await store.list('adchange')),
       goalPlan: await targets.getPlan(store),
     });
   } catch (e) { next(e); }
@@ -116,6 +142,43 @@ app.get('/api/product/metrics', async (req, res) => {
   catch (e) { res.status(Number(e.status) || 500).json({ error: e.status ? e.message : 'Product metrics failed.' }); if (!e.status) console.error('product metrics', e.message); }
 });
 
+// YouTube channel (lib/youtube.js, asked 2026-12-19): the public numbers of every video and what each gained in the
+// dates (UTC days), from the hourly reads kept in gd_items kind "youtube".
+app.get('/api/youtube', async (req, res, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const to = youtube.DAY_RE.test(String(req.query.to || '')) ? String(req.query.to) : today;
+    const from = youtube.DAY_RE.test(String(req.query.from || '')) ? String(req.query.from) : youtube.addDay(to, -27);
+    if (from > to) return res.status(400).json({ error: 'from must be on or before to' });
+    const rows = await store.getMany(youtube.KIND, ['latest', 'status']);
+    const pick = (k) => { const r = rows.find((x) => x._k === k); if (!r) return null; const { _k, _at, ...rest } = r; return rest; };
+    const before = youtube.addDay(from, -1);
+    const dates = (await store.keys(youtube.KIND, 'day|')).map((k) => k.slice(4)).filter((d) => youtube.DAY_RE.test(d)).sort();
+    const earlier = dates.filter((d) => d < before).pop();
+    const want = dates.filter((d) => (d >= before && d <= to) || d === earlier);
+    const days = want.length ? (await store.getMany(youtube.KIND, want.map((d) => `day|${d}`))).map((r) => ({ ...r, date: r._k.slice(4) })) : [];
+    const out = youtube.view({ latest: pick('latest'), status: pick('status'), days, from, to, configured: youtube.configured() });
+    // The owner numbers (lib/youtubeAnalytics.js, 2026-12-20) when the channel owner's token is set; a failure there
+    // leaves the public numbers and says why.
+    out.analytics = { data: null, error: '' };
+    if (ytAnalytics.configured()) {
+      try { out.analytics.data = await ytAnalytics.report(from, to); } catch (e) { out.analytics.error = String((e && e.message) || e).slice(0, 400); }
+    }
+    out.analytics.status = ytAnalytics.status();
+    res.json(out);
+  } catch (e) { next(e); }
+});
+
+// What each portal user did and how far they got (read-only PostHog, cached 5 minutes; asked 2026-12-16).
+app.get('/api/product/people', async (req, res) => {
+  try { res.json(await productPeople.people(req.query.days == null ? null : String(req.query.days))); }
+  catch (e) { res.status(Number(e.status) || 500).json({ error: e.status ? e.message : 'Product people failed.' }); if (!e.status) console.error('product people', e.message); }
+});
+app.get('/api/product/person', async (req, res) => {
+  try { res.json(await productPeople.timeline(String(req.query.pid || ''))); }
+  catch (e) { res.status(Number(e.status) || 500).json({ error: e.status ? e.message : 'Product person failed.' }); if (!e.status) console.error('product person', e.message); }
+});
+
 // GA4 totals for an exact From/To range (read-only, cached 30 minutes).
 app.get('/api/ga4/range-totals', async (req, res) => {
   try { res.json(await ga4Range.rangeTotals(String(req.query.from || ''), String(req.query.to || ''))); }
@@ -127,10 +190,11 @@ app.get('/api/daily-funnel', async (req, res, next) => {
   try {
     const month = req.query.month == null ? null : String(req.query.month);
     if (month != null && !dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
+    // Every campaign's spend (no separateRocket): the accounts of this report are all hosts, so its spend is too (2026-12-16).
     res.json(dailyFunnel.build({
       month, now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
-      snapshots: await store.list('snapshot'), sources: await sourcesView(),
+      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      snapshots: await store.list('snapshot'), sources: await sourcesView(), links: await store.list('campaignlink'),
     }));
   } catch (e) { next(e); }
 });
@@ -142,10 +206,238 @@ app.get('/api/month-review', async (req, res, next) => {
     if (!dailyFunnel.monthOk(month)) return res.status(400).json({ error: 'month must be a valid calendar month in YYYY-MM format' });
     const input = {
       now: new Date(), launch: process.env.LAUNCH_DATE,
-      metricRows: separateRocket(await store.list('metric')), eventRows: await store.list('event'),
-      snapshots: await store.list('snapshot'), sources: await sourcesView(),
+      metricRows: await store.list('metric'), eventRows: await store.list('event'),
+      snapshots: await store.list('snapshot'), sources: await sourcesView(), links: await store.list('campaignlink'),
     };
     res.json(monthReview.build({ cur: dailyFunnel.build({ ...input, month }), prev: dailyFunnel.build({ ...input, month: monthReview.prevMonth(month) }) }));
+  } catch (e) { next(e); }
+});
+
+// Campaign links (lib/campaignLinks.js): which utm_campaign each ad campaign's visits and accounts carry. GET the table
+// (ad campaigns of the last 60 days, how each one joins, suggestions); PUT { campaign, utm_campaign, platform } sets or,
+// with an empty utm_campaign, removes a link. Who set it and when are kept with it.
+app.get('/api/campaign-links', async (req, res, next) => {
+  try {
+    res.json(campaignLinks.view({ metrics: await store.list('metric'), snapshots: await store.list('snapshot'), events: await store.list('event'), links: await store.list(campaignLinks.KIND) }));
+  } catch (e) { next(e); }
+});
+app.put('/api/campaign-links', async (req, res, next) => {
+  try {
+    const l = campaignLinks.parse(req.body);
+    if (l.error) return res.status(400).json({ error: l.error });
+    if (!l.utm_campaign) { await store.remove(campaignLinks.KIND, l.key); return res.json({ ok: true, removed: l.campaign }); }
+    const row = { campaign: l.campaign, utm_campaign: l.utm_campaign, platform: l.platform, by: req.user || '', at: new Date().toISOString() };
+    await store.upsert(campaignLinks.KIND, l.key, row);
+    console.log(`campaign link set: ${l.campaign} -> ${l.utm_campaign}`);
+    res.json({ ok: true, link: row });
+  } catch (e) { next(e); }
+});
+
+// Change log for any Bogota days ?from=YYYY-MM-DD&to=YYYY-MM-DD: every stored change, not only the newest ones api/data
+// carries (lib/changeLog.js between). The Change log page reads it.
+const dayParam = (v) => (v == null || v === '' ? null : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : false);
+app.get('/api/changes', async (req, res, next) => {
+  try {
+    const from = dayParam(req.query.from), to = dayParam(req.query.to);
+    if (from === false || to === false) return res.status(400).json({ error: 'from and to must be dates in YYYY-MM-DD format' });
+    res.json(records.withReasons(changeLog.between(await store.list('adchange'), { from, to }), await store.list(records.KIND.reason)));
+  } catch (e) { next(e); }
+});
+// Campaign register (lib/adRegister.js): one row per campaign of every ad platform with its settings today, spend to
+// date, ads, links and who created it.
+app.get('/api/campaign-register', async (req, res, next) => {
+  try {
+    const snapshots = await store.list('snapshot'), metrics = await store.list('metric');
+    const changes = await store.list('adchange'), links = await store.list(campaignLinks.KIND);
+    res.json(records.withMeta(adRegister.campaignView({ snapshots, metrics, changes, links }), await store.list(records.KIND.meta)));
+  } catch (e) { next(e); }
+});
+// Results per ad for ?from&to (lib/adResults.js): spend, impressions and clicks per ad, joined by utm_campaign and
+// utm_content with landing sessions and PostHog sign-ups, accounts, verified people, projects and builders.
+app.get('/api/ad-results', async (req, res, next) => {
+  try {
+    const from = dayParam(req.query.from), to = dayParam(req.query.to);
+    if (!from || !to || from > to) return res.status(400).json({ error: 'from and to are required dates in YYYY-MM-DD format, from not after to' });
+    const adDays = await store.list(adResults.KIND), snapshots = await store.list('snapshot'), metrics = await store.list('metric');
+    const links = await store.list(campaignLinks.KIND);
+    res.json(adResults.build({ adDays, snapshots, metrics, links, from, to }));
+  } catch (e) { next(e); }
+});
+
+// Records people keep by hand (lib/records.js, analyst list group C, 2026-12-16): the reason of a change, the owner and
+// goal of a campaign, budget plan lines, marketing work and costs outside the ad accounts, landing page changes. Each
+// keeps who saved it (the signed-in e-mail) and when.
+const stamp = (row, req) => ({ ...row, by: req.user || '', at: new Date().toISOString() });
+app.put('/api/change-reasons', async (req, res, next) => {
+  try {
+    const r = records.parseReason(req.body);
+    if (r.error) return res.status(400).json({ error: r.error });
+    if (!r.row.reason) { await store.remove(records.KIND.reason, r.key); return res.json({ ok: true, removed: r.key }); }
+    const row = stamp(r.row, req);
+    await store.upsert(records.KIND.reason, r.key, row);
+    res.json({ ok: true, reason: row });
+  } catch (e) { next(e); }
+});
+app.put('/api/campaign-meta', async (req, res, next) => {
+  try {
+    const r = records.parseMeta(req.body);
+    if (r.error) return res.status(400).json({ error: r.error });
+    if (!r.row.owner && !r.row.goal) { await store.remove(records.KIND.meta, r.key); return res.json({ ok: true, removed: r.key }); }
+    const row = stamp(r.row, req);
+    await store.upsert(records.KIND.meta, r.key, row);
+    res.json({ ok: true, meta: row });
+  } catch (e) { next(e); }
+});
+// Lists: plan (budget plan lines), mkt (marketing work and costs), landing (landing page changes).
+const recordKind = (type) => (records.PARSE[type] ? records.KIND[type] : null);
+app.get('/api/records/:type', async (req, res, next) => {
+  try {
+    const kind = recordKind(req.params.type);
+    if (!kind) return res.status(404).json({ error: 'unknown record type' });
+    const rows = (await store.list(kind)).map(({ _k, _at, ...r }) => r);
+    res.json({ type: req.params.type, rows, types: records.MKT_TYPES, sections: records.SECTIONS, platforms: records.PLATFORMS });
+  } catch (e) { next(e); }
+});
+app.post('/api/records/:type', async (req, res, next) => {
+  try {
+    const kind = recordKind(req.params.type);
+    if (!kind) return res.status(404).json({ error: 'unknown record type' });
+    const r = records.PARSE[req.params.type](req.body);
+    if (r.error) return res.status(400).json({ error: r.error });
+    const row = stamp(r.row, req);
+    await store.upsert(kind, r.key, row);
+    res.status(201).json(row);
+  } catch (e) { next(e); }
+});
+app.put('/api/records/:type/:id', async (req, res, next) => {
+  try {
+    const kind = recordKind(req.params.type);
+    if (!kind) return res.status(404).json({ error: 'unknown record type' });
+    const old = (await store.list(kind)).find((x) => x._k === req.params.id);
+    if (!old) return res.status(404).json({ error: 'not found' });
+    const r = records.PARSE[req.params.type](req.body, req.params.id);
+    if (r.error) return res.status(400).json({ error: r.error });
+    const row = { ...stamp(r.row, req), created_by: old.created_by || old.by || '', created_at: old.created_at || old.at || '' };
+    await store.upsert(kind, r.key, row);
+    res.json(row);
+  } catch (e) { next(e); }
+});
+app.delete('/api/records/:type/:id', async (req, res, next) => {
+  try {
+    const kind = recordKind(req.params.type);
+    if (!kind) return res.status(404).json({ error: 'unknown record type' });
+    (await store.remove(kind, req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: 'not found' });
+  } catch (e) { next(e); }
+});
+// Plan next to spend ?from&to&grain=week|month, all marketing costs ?from&to, landing changes with the rate before and
+// after ?days=7.
+app.get('/api/plan-vs-spend', async (req, res, next) => {
+  try {
+    const from = dayParam(req.query.from), to = dayParam(req.query.to);
+    if (!from || !to || from > to) return res.status(400).json({ error: 'from and to are required dates in YYYY-MM-DD format, from not after to' });
+    res.json(records.planVsSpend({ plans: await store.list(records.KIND.plan), metrics: await store.list('metric'), from, to, grain: req.query.grain }));
+  } catch (e) { next(e); }
+});
+app.get('/api/marketing-costs', async (req, res, next) => {
+  try {
+    const from = dayParam(req.query.from), to = dayParam(req.query.to);
+    if (!from || !to || from > to) return res.status(400).json({ error: 'from and to are required dates in YYYY-MM-DD format, from not after to' });
+    res.json(records.marketingCosts({ records: await store.list(records.KIND.mkt), metrics: await store.list('metric'), from, to }));
+  } catch (e) { next(e); }
+});
+app.get('/api/landing-history', async (req, res, next) => {
+  try {
+    res.json(records.landingHistory({ changes: await store.list(records.KIND.landing), snapshots: await store.list('snapshot'), days: req.query.days, today: new Date().toISOString().slice(0, 10) }));
+  } catch (e) { next(e); }
+});
+
+// Analyst list group D (2026-12-16). Customer path by campaign and by ad with the cost of each step, and the return of
+// users after 1 and 7 days (lib/customerPath.js); spend, visits and accounts by hour (lib/hourly.js); warnings computed
+// from the stored data (lib/warnings.js); tracking health of the ads' links, the tags that arrived and the pages' tags
+// (lib/trackingHealth.js). program: a campaign key of public/js/channels.js CAMPAIGNS, or empty for all.
+const programParam = (v) => { const p = String(v || '').trim().toLowerCase(); return channelsLib.CAMPAIGNS.some((c) => c.key === p) ? p : ''; };
+app.get('/api/customer-path', async (req, res, next) => {
+  try {
+    const from = dayParam(req.query.from), to = dayParam(req.query.to);
+    if (!from || !to || from > to) return res.status(400).json({ error: 'from and to are required dates in YYYY-MM-DD format, from not after to' });
+    res.json(customerPath.build({ snapshots: await store.list('snapshot'), metrics: await store.list('metric'), adDays: await store.list(adResults.KIND),
+      links: await store.list(campaignLinks.KIND), from, to, program: programParam(req.query.program) }));
+  } catch (e) { next(e); }
+});
+app.get('/api/hourly', async (req, res, next) => {
+  try {
+    res.json(hourly.view({ snapshots: await store.list('snapshot'), links: await store.list(campaignLinks.KIND), program: programParam(req.query.program) }));
+  } catch (e) { next(e); }
+});
+app.get('/api/warnings', async (req, res, next) => {
+  try {
+    res.json(warnings.build({ metrics: await store.list('metric'), snapshots: await store.list('snapshot'), sources: await sourcesView(),
+      synclog: await store.list('synclog'), fails: await store.list('syncfail'), plans: await store.list(records.KIND.plan), links: await store.list(campaignLinks.KIND) }));
+  } catch (e) { next(e); }
+});
+// The page check reads only our own pages and the Google Tag Manager containers they load (GET, 15 s each). The last
+// check is kept (kind trackscan) and run again at most every 5 minutes.
+const SCAN_FETCH_HOSTS = /^(go\.think4ever\.com|(www\.)?think4ever\.com|www\.googletagmanager\.com)$/i;
+async function scanFetch(url) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !SCAN_FETCH_HOSTS.test(u.hostname)) return { status: 0, text: '' };
+  const r = await fetch(u.href, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'Think4Ever Growth Dashboard tracking check' } });
+  const end = new URL(r.url || u.href);
+  if (!SCAN_FETCH_HOSTS.test(end.hostname)) return { status: r.status, text: '', url: r.url };
+  return { status: r.status, text: (await r.text()).slice(0, 3e6), url: r.url };
+}
+const lastScan = async () => (await store.list('trackscan')).find((s) => s._k === 'last') || null;
+app.get('/api/tracking-health', async (req, res, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const from = dayParam(req.query.from) || hourly.shiftDay(today, -6), to = dayParam(req.query.to) || today;
+    if (from > to) return res.status(400).json({ error: 'from must not be after to' });
+    const snapshots = await store.list('snapshot'), metrics = await store.list('metric');
+    const scan = await lastScan();
+    res.json({ from, to, ads: trackingHealth.adLinks({ snapshots }), arrived: trackingHealth.arrivedTags({ snapshots, from, to }),
+      clicks: trackingHealth.clicksVsVisits({ metrics, snapshots, from, to }), pages: trackingHealth.pagesToScan({ snapshots }),
+      scan: scan ? (({ _k, _at, ...r }) => r)(scan) : null });
+  } catch (e) { next(e); }
+});
+app.post('/api/tracking-health/scan', async (req, res, next) => {
+  try {
+    const prev = await lastScan();
+    if (prev && Date.now() - Date.parse(prev.checked_at || 0) < 5 * 60e3) return res.json({ ...(({ _k, _at, ...r }) => r)(prev), cached: true });
+    const result = await trackingHealth.pageScan({ pages: trackingHealth.pagesToScan({ snapshots: await store.list('snapshot') }), fetchText: scanFetch });
+    await store.upsert('trackscan', 'last', result);
+    res.json(result);
+  } catch (e) { next(e); }
+});
+
+// Analyst list group E (2026-12-16). History of each number (lib/numberHistory.js): what the dashboard showed at a
+// moment (the time of a report) next to what it shows now, for the daily facts of every source, and every value one day
+// of one source took. at: an ISO time (default 24 hours ago); from, to: days (default the last 7); source: one or all.
+const sourceParam = (v) => (/^[a-z0-9_]{2,30}$/.test(String(v || '')) ? String(v) : '');
+app.get('/api/number-history', async (req, res, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const from = dayParam(req.query.from) || hourly.shiftDay(today, -6), to = dayParam(req.query.to) || today;
+    if (from > to) return res.status(400).json({ error: 'from must not be after to' });
+    const t = Date.parse(String(req.query.at || ''));
+    const at = new Date(Number.isFinite(t) ? t : Date.now() - 864e5).toISOString();
+    const source = sourceParam(req.query.source);
+    const keys = (await store.keys(numberHistory.KIND, '')).filter((k) => {
+      const [s, d] = k.split('|');
+      return d >= from && d <= to && (!source || s === source);
+    });
+    const records = keys.length ? await store.getMany(numberHistory.KIND, keys) : [];
+    const starts = Object.fromEntries((await store.list(numberHistory.START_KIND)).map((s) => [s._k, s.at]));
+    // The data loads (kind synclog, key 'time|source'), for the moments the page offers.
+    const loads = [...new Set((await store.keys('synclog', '')).map((k) => k.split('|')[0]).filter((x) => Number.isFinite(Date.parse(x))))].sort().slice(-200);
+    res.json({ ...numberHistory.view({ records, starts, metrics: await store.list('metric'), at, from, to, source }), loads });
+  } catch (e) { next(e); }
+});
+app.get('/api/number-history/day', async (req, res, next) => {
+  try {
+    const source = sourceParam(req.query.source), date = dayParam(req.query.date);
+    if (!source || !date) return res.status(400).json({ error: 'source and date (YYYY-MM-DD) are required' });
+    const [rec] = await store.getMany(numberHistory.KIND, [numberHistory.recKey(source, date)]);
+    res.json(numberHistory.dayDetail(rec) || { source, date, first: null, last: null, facts: [], total: 0 });
   } catch (e) { next(e); }
 });
 
@@ -218,10 +510,30 @@ app.post('/api/ingest', async (req, res, next) => {
 // cannot be queued twice (the route answers 409 and autoSync skips it).
 const syncing = new Set();
 let syncQueue = Promise.resolve();
-function runSync(k) {
+// The ad platforms read their whole history only in a full load and the last days in a delta (lib/adsSync.js);
+// { full: true } asks for a full load. Every other source reads its whole window as before.
+async function loadSource(k, { full = false } = {}) {
+  const status = (await store.list('source')).find((s) => s._k === k) || {};
+  const p = adsSync.plan(k, status, { full });
+  if (!p) return ingest(await connectors[k](), 'connector');
+  const load = await connectors[k](p.mode === 'delta' ? { from: p.from } : {});
+  if (p.mode === 'delta') {
+    const stored = (await store.list('snapshot')).filter((s) => s.source === k);
+    load.snapshots = adsSync.mergeDelta(load.snapshots, stored, p.from);
+    load.range = { from: p.from };
+    load.from = status.full_from || load.from;
+  }
+  load.sync = p;
+  const r = await ingest(load, 'connector');
+  console.log(adsSync.logLine(k, p, load, r));
+  return r;
+}
+function runSync(k, opts = {}) {
   syncing.add(k);
-  const job = syncQueue.then(async () => ingest(await connectors[k](), 'connector'));
+  const job = syncQueue.then(() => loadSource(k, opts));
   syncQueue = job.catch(() => {});
+  // Warnings page (lib/warnings.js): a failed load stays recorded until the source's next good load.
+  job.then(() => store.remove('syncfail', k), (e) => store.upsert('syncfail', k, { source: k, at: new Date().toISOString(), error: warnings.cleanError(e && e.message) })).catch(() => {});
   return job.finally(() => syncing.delete(k));
 }
 
@@ -241,12 +553,34 @@ app.post('/api/capi/run', async (req, res) => {
   catch (e) { console.error('capi', e.message); res.status(e.status || 502).json({ error: String(e.message).slice(0, 300) }); }
 });
 
+// Google Ads offline conversions (account_created per new account with a Google click id). Admin only (POST).
+// {"dry": true} previews what would be uploaded, {"validate": true} has Google check the uploads (validateOnly) without
+// storing them; otherwise the mode is GOOGLE_ADS_CONVERSIONS (lib/googleAdsConversions.js).
+let gadsConversionsRunning = false;
+async function runGoogleAdsConversions(opts = {}) {
+  if (gadsConversionsRunning) throw Object.assign(new Error('Google Ads conversions job already running'), { status: 409 });
+  gadsConversionsRunning = true;
+  try { return await gadsConversions.run({ store, ...opts }); }
+  finally { gadsConversionsRunning = false; }
+}
+app.post('/api/gads-conversions/run', async (req, res) => {
+  const dry = !!(req.body && req.body.dry === true);
+  const validate = !dry && !!(req.body && req.body.validate === true);
+  const need = dry ? ['POSTHOG_HOST', 'POSTHOG_PROJECT_ID', 'POSTHOG_API_KEY'] : gadsConversions.REQUIRED;
+  const missing = need.filter((name) => !String(process.env[name] || '').trim());
+  if (missing.length) return res.status(409).json({ error: `Service variables not set: ${missing.join(', ')}` });
+  if (!dry && !validate && gadsConversions.mode() === 'off') return res.status(409).json({ error: 'GOOGLE_ADS_CONVERSIONS is off; send {"dry": true} or {"validate": true}' });
+  try { const r = await runGoogleAdsConversions({ forceDry: dry, forceTest: validate }); console.log(gadsConversions.logLine(r)); res.json(r); }
+  catch (e) { console.error('gads conversions', e.message); res.status(e.status || 502).json({ error: String(e.message).slice(0, 300) }); }
+});
+
 app.post('/api/sync/:source', async (req, res) => {
   const k = req.params.source;
   if (!connectors[k]) return res.status(404).json({ error: 'No automatic connector for this source' });
   if (!configured(k)) return res.status(409).json({ error: 'Service variables for this source are not set yet' });
   if (syncing.has(k)) return res.status(409).json({ error: 'sync en curso' });
-  try { res.json(await runSync(k)); }
+  // ?mode=full: the whole history of an ad platform ("Full reload" in Data sources); otherwise lib/adsSync.js decides.
+  try { res.json(await runSync(k, { full: req.query.mode === 'full' })); }
   catch (e) {
     console.error('sync', k, e.message);
     await store.upsert('synclog', `${new Date().toISOString()}|${k}`, { source: k, at: new Date().toISOString(), how: 'connector', error: e.message.slice(0, 300) });
@@ -592,6 +926,11 @@ async function autoSync() {
     try { const r = await runCapi(); console.log(metaCapi.logLine(r)); }
     catch (e) { console.error('capi', e.message); }
   }
+  // Then: new accounts with a Google click id to Google Ads (only in test or live mode, see GOOGLE_ADS_CONVERSIONS).
+  if (gadsConversions.due()) {
+    try { const r = await runGoogleAdsConversions(); console.log(gadsConversions.logLine(r)); }
+    catch (e) { console.error('gads conversions', e.message); }
+  }
   // Last: which campaign each section read in the last 3 days (lib/campaignMap.js), names and sums only.
   try {
     const map = campaignMap.campaignMap({ metrics: await store.list('metric'), snapshots: await store.list('snapshot') });
@@ -614,6 +953,9 @@ async function autoSync() {
   const n = await seed(liveSources);
   if (n) console.log(`Seed loaded for ${n} source(s)`);
   const server = app.listen(PORT, () => console.log(`Growth dashboard (${store.kind}) listening on ${PORT}${msauth ? ` (Sign in with Microsoft)${msauth.describe()}` : auth.configured() ? '' : ' (locked: DASH_USERS not set)'}`));
+  productPeople.selfCheck();
+  youtube.startSchedule(store);
+  ytAnalytics.startSchedule();
   server.requestTimeout = 30 * 60 * 1000; // a 200 MB video over a slow connection takes several minutes
   setTimeout(pruneMedia, 60 * 1000);
   setInterval(pruneMedia, 6 * 3600e3);
@@ -623,7 +965,12 @@ async function autoSync() {
   }
   void autoSync();
   setInterval(autoSync, Math.max(1, Number(process.env.SYNC_EVERY_HOURS || 6)) * 3600e3);
+  // The global launch reads (lib/launchReads.js): PostHog synced 3 minutes after each read time.
+  if (configured('posthog')) require('./lib/launchReads').schedule({ run: () => runSync('posthog'), busy: () => syncing.has('posthog') });
   // New accounts to Meta on their own timer too (CAPI_EVERY_MINUTES, default 30), so they arrive within
   // about half an hour instead of in 6-hour batches. One run at a time; capi_sent prevents resends.
   metaCapi.startSchedule({ runJob: () => runCapi() });
+  // New accounts with a Google click id to Google Ads on their own timer (GOOGLE_ADS_CONVERSIONS_EVERY_MINUTES,
+  // default 60). One run at a time; gads_conv_sent prevents resends.
+  gadsConversions.startSchedule({ runJob: () => runGoogleAdsConversions() });
 })().catch((e) => { console.error('Boot failed:', e); process.exit(1); });

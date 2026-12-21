@@ -24,6 +24,12 @@ test('the country or group code in utm_campaign decides the region: ar is Argent
   // No code: not claimed by the launch (the welcome email, the old /latam page default, a campaign of another program).
   for (const c of ['launch_welcome_202612', 'landing-v1-es', 'developer_network_co_202611', 'newsletter_dec', '', '(not set)']) assert.equal(channels.campaignRegion(c), '', c || '(empty)');
   assert.equal(channels.campaignKey('launch_welcome_202612'), 'global', 'a launch_ campaign with no code and no page is Global');
+  // The redesigned /start pages name themselves by language with no UTM (2026-12-12): Swedish and Arabic are Global
+  // there, while sv and ar as a launch_ code stay El Salvador and Argentina.
+  for (const c of ['landing-sv-v1-sv', 'landing-ar-v1-ar', 'landing-pt-v1-pt', 'landing-nl-v1-nl', 'landing-ru-v1-ru', 'landing-el-v1-el',
+    'landing-sh-v1-sh', 'landing-ja-v1-ja', 'landing-ko-v1-ko', 'landing-zh-v1-zh']) assert.equal(channels.campaignKey(c), 'global', c);
+  assert.equal(channels.campaignKey('launch_meta_sv_202612'), 'latam');
+  assert.equal(channels.campaignKey('launch_search_ar_202612'), 'latam');
   assert.equal(channels.classify({ source: 'facebook', medium: 'paid_social', campaign: 'launch_meta_rioplata_202612' }), 'meta');
   assert.equal(channels.classify({ source: 'google', medium: 'cpc', campaign: 'launch_search_arabic_202612' }), 'global');
   assert.equal(channels.classify({ source: 'linkedin', medium: 'social', campaign: 'launch_organic_glb_202612' }), 'global');

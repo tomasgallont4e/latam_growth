@@ -89,8 +89,8 @@
     }
     const hasAdmin = (posts.rows || []).some((r) => r.impressions != null);
     const table = hasAdmin
-      ? U.table([{ t: 'Published', f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Post', k: 'title' }, { t: 'Lifetime impressions', num: 1, f: (r) => U.fmt(r.impressions) }, { t: 'Lifetime content clicks', num: 1, f: (r) => U.fmt(r.clicks) }, { t: 'Content CTR', num: 1, f: (r) => U.pct(r.ctr) }, { t: 'Reactions', num: 1, f: (r) => U.fmt(r.reactions) }, { t: 'Engagement', num: 1, f: (r) => U.pct(r.engagement_rate) }], (posts.rows || []).filter((r) => r.date >= S.from && r.date <= S.to))
-      : U.table([{ t: 'Date', f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Post', k: 'title' }, { t: 'Reactions', num: 1, f: (r) => U.fmt(r.reactions) }, { t: 'Comments', num: 1, f: (r) => U.fmt(r.comments) }, { t: 'Reposts', num: 1, f: (r) => U.fmt(r.reposts) }], posts.rows || []);
+      ? U.table([{ t: 'Published', tz: U.tzFor(['linkedin']), f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Post', k: 'title' }, { t: 'Lifetime impressions', num: 1, f: (r) => U.fmt(r.impressions) }, { t: 'Lifetime content clicks', num: 1, f: (r) => U.fmt(r.clicks) }, { t: 'Content CTR', num: 1, f: (r) => U.pct(r.ctr) }, { t: 'Reactions', num: 1, f: (r) => U.fmt(r.reactions) }, { t: 'Engagement', num: 1, f: (r) => U.pct(r.engagement_rate) }], (posts.rows || []).filter((r) => r.date >= S.from && r.date <= S.to))
+      : U.table([{ t: 'Date', tz: U.tzFor(['linkedin']), f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Post', k: 'title' }, { t: 'Reactions', num: 1, f: (r) => U.fmt(r.reactions) }, { t: 'Comments', num: 1, f: (r) => U.fmt(r.comments) }, { t: 'Reposts', num: 1, f: (r) => U.fmt(r.reposts) }], posts.rows || []);
     return U.section('LinkedIn organic', `Think4Ever Global page · ${U.win(posts.from, posts.to)}${loc ? ` · followers in ${(loc.rows || []).slice(0, 4).map((r) => U.esc(r.location)).join(', ')}` : ''}`,
       `${tiles}<p class="card-note">Posts are filtered by publication date. Their statistics are lifetime snapshots, not daily performance; content clicks are not proven outbound site visits.</p><div class="detail-group" style="margin-top:16px">${U.details('LinkedIn posts', `${(posts.rows || []).length} posts in snapshot`, table)}</div>`);
   }
@@ -218,7 +218,7 @@
       `Instagram and Facebook: no statistics per post yet.${why('instagram')}${why('facebook')} The Meta connector reads daily views only, so per-post numbers need a connector addition.`,
       'Paid pieces: Meta and LinkedIn Ads sync by campaign, not by ad. GA4 sessions by piece (utm_content) are in Acquisition, UTM campaigns by period.',
       'X, YouTube and TikTok: no connector.',
-      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
+      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
     ];
     const sub = rows.length ? `${P.what} published ${U.win(S.from, S.to)} · ranked by ${M.key === 'engagement_rate' ? 'engagement rate' : M.words} · ${U.fmt(ranked.length)} of ${U.fmt(rows.length)} ranked${median != null ? ` · median ${fmtVal(median)}` : ''}` : U.win(S.from, S.to);
     return `<section class="section">${U.card({ cls: P.cls, title: P.title, sub, right: U.srcPill('linkedin', 'per post'), body: `${body}<p class="card-note">${U.esc(notes.join(' '))}</p>` })}</section>`;
@@ -417,6 +417,50 @@
       if (again) again.focus();
     });
   }
+  // Brand accounts of the Social Media library (lib/socialAccounts.js, read by the Meta sync, asked 2026-12-14): the ones
+  // of this campaign, with followers now and views and reach in the dates picked. An account the Meta tokens cannot
+  // read says why, so the team knows which access to give.
+  const ACCESS_HINT = [
+    [/#190|expired|session has been invalidated/i, 'The Meta token expired: make a new one.'],
+    [/#10\b|#200|#3\b|permission|not authorized/i, 'The token lacks an Instagram permission (instagram_basic, instagram_manage_insights).'],
+    [/#100|does not exist|missing permissions|cannot be loaded/i, 'The token\'s user or system user has no access to this account.'],
+  ];
+  function accountsCard(key) {
+    const U = A.ui, D = A.D, S = A.S;
+    const snap = D.snap('meta', 'social_accounts');
+    const rows = ((snap && snap.rows) || []).filter((r) => r.campaign === key);
+    if (!rows.length) return '';
+    const read = rows.filter((r) => r.read).length;
+    const inRange = (metric, id) => (D.has('meta', metric) ? D.sum('meta', metric, (r) => r.dim_value === id) : null);
+    const why = (r) => { const hint = (ACCESS_HINT.find(([re]) => re.test(r.reason || '')) || [])[1]; return `<br><small class="text-muted">${U.esc(hint || '')} ${U.esc(r.reason || '')}</small>`; };
+    const posts = (metric, r) => (r.read && r.recent_posts != null ? U.fmt(inRange(metric, r.id)) : '–');
+    const total = (metric) => rows.filter((r) => r.read).reduce((s, r) => s + (inRange(metric, r.id) || 0), 0);
+    const status = (r) => {
+      if (!r.read) return `<span class="pill pill-error">No access</span>${why(r)}`;
+      if (!r.reason) return '<span class="pill pill-success">Read</span>';
+      return `<span class="pill pill-warning">${r.views != null || r.reach != null ? 'In part' : r.recent_posts != null ? 'Followers and posts' : 'Followers only'}</span>${why(r)}`;
+    };
+    const table = U.table([
+      { t: 'Account', f: (r) => `${U.esc(r.platform)} · <b>${U.esc(r.name)}</b>${r.username && r.username !== r.name ? ` <small class="text-muted">@${U.esc(r.username)}</small>` : ''}` },
+      { t: 'Language', k: 'language' },
+      { t: 'Followers', num: 1, f: (r) => (r.read ? U.fmt(r.followers) : '–') },
+      { t: 'Posts', num: 1, f: (r) => posts('social_posts', r) },
+      { t: 'Likes', num: 1, f: (r) => posts('social_likes', r) },
+      { t: 'Comments', num: 1, f: (r) => posts('social_comments', r) },
+      { t: 'Views', num: 1, f: (r) => (r.read && r.views != null ? U.fmt(inRange('social_views', r.id)) : '–') },
+      { t: 'Reach (daily, added up)', num: 1, f: (r) => (r.read && r.reach != null ? U.fmt(inRange('social_reach', r.id)) : '–') },
+      { t: 'Status', f: status },
+    ], rows);
+    const early = S.from < snap.from ? ` Posts, views and reach start on ${U.esc(snap.from)}: they are read for the last 60 days.` : '';
+    // What the tokens still lack for views, reach and the Facebook page (lib/connectors.js token_check).
+    const checks = (snap.token_check || []).filter((c) => !c.error);
+    const best = checks.slice().sort((a, b) => a.missing.length - b.missing.length)[0];
+    const lacking = best && best.missing.length ? `<div class="acct-missing"><b>To count posts, likes, views, reach and the Facebook page:</b> the dashboard's Meta token (${U.esc(best.token)}, ${U.esc(best.type || 'token')} of app ${U.esc(best.app_id || '?')}) lacks ${best.missing.map((s) => `<code>${U.esc(s)}</code>`).join(', ')}. A Business admin makes a new token for the same system user with those permissions (Business settings → System users → Generate new token) and saves it as <code>META_PAGE_TOKEN</code> in the service variables. The next Meta sync reads everything.</div>` : '';
+    const sums = `${U.fmt(rows.filter((r) => r.read).reduce((s, r) => s + (Number(r.followers) || 0), 0))} followers · ${U.fmt(total('social_posts'))} posts · ${U.fmt(total('social_likes'))} likes · ${U.fmt(total('social_comments'))} comments`;
+    return U.section('Instagram and Facebook accounts', `${read} of ${rows.length} accounts read · ${sums} · followers today, posts, views and reach ${U.win(S.from, S.to)}`,
+      U.card({ title: 'Brand accounts (Social Media library)', sub: `Meta sync of ${U.esc(snap.to)}`, body: `${table}${lacking}<p class="card-note">Posts are the ones published in these dates, with their likes and comments to date. Views count every time the account's content was shown, ads that use the account included. Reach adds up each day's reach, so a person reached on two days counts twice.${early} To add an account, it goes in lib/socialAccounts.js; an account with No access needs the dashboard's Meta token to reach it (Business settings → Instagram accounts → assign it to the token's system user, with insights).</p>` }));
+  }
+  A.socialAccounts = accountsCard;
   function mount(el) { bindPosts(el, 'social'); }
   A.postsCard = (scope) => topContent(scope);
   A.bindPosts = bindPosts;

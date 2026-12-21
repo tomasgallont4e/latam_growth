@@ -33,6 +33,11 @@ test('Lovable campaigns are their own campaign, channel and source, apart from R
   assert.equal(channels.campaignKey('from-lovable-meta'), 'lovable');
   assert.equal(channels.campaignKey('From_Lovable_Search_EN'), 'lovable');
   assert.equal(channels.campaignKey('from-lovableish'), 'latam');
+  // 2026-12-16: the Emergent campaigns (from-emergent-search-en…) are their own campaign (they counted in Lovable on Dec 15).
+  assert.equal(channels.campaignKey('from-emergent-search-en'), 'emergent');
+  assert.equal(channels.campaignKey('ready-emergent'), 'lovable');
+  assert.equal(channels.campaignKey('from-lovable-search-pt'), 'lovable');
+  assert.equal(channels.campaignKey('from-emergentish'), 'latam');
   assert.equal(channels.campaignKey('from-rocket-search-en'), 'rocket');
   assert.equal(channels.campaignKey(''), 'latam');
   assert.equal(channels.landingKey('/lovable/es?utm_source=ig'), 'lovable');

@@ -80,11 +80,16 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     if (pair) return LATAM_MARKETS.has(pair[2]) ? 'latam' : 'global';
     return /^[a-z]{2}$/.test(x) && !NOT_CODES.has(x) ? 'global' : '';
   }
+  // On a landing- name the code is the page's language (2026-12-12, 1:55 p.m.: the redesigned /start pages send
+  // landing-sv-v1-sv, landing-ar-v1-ar, landing-ja-v1-ja… with no UTM). Swedish (sv) and Arabic (ar) share their code
+  // with El Salvador and Argentina, so on a landing- name they read as Global; as a launch_ code they stay LATAM.
+  const LANDING_LANGUAGES = new Set(['sv', 'ar']);
   // 'latam', 'global' or '' (no launch_ or landing- name, or no code in it).
   function campaignRegion(campaign) {
     const w = words(campaign);
-    const codes = w[0] === 'launch' ? w.slice(1) : w[0] === 'landing' && w[1] && !/^v\d+$/.test(w[1]) ? [w[1]] : [];
-    const found = codes.map(codeRegion);
+    const landing = w[0] === 'landing' && w[1] && !/^v\d+$/.test(w[1]);
+    const codes = w[0] === 'launch' ? w.slice(1) : landing ? [w[1]] : [];
+    const found = codes.map((x) => (landing && LANDING_LANGUAGES.has(x) ? 'global' : codeRegion(x)));
     return found.includes('latam') ? 'latam' : found.includes('global') ? 'global' : '';
   }
   function isGlobalLaunch(campaign) { return campaignRegion(campaign) === 'global' || isCodelessLaunch(campaign); }
@@ -121,10 +126,62 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
         { content: 'image-en-continue', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
         { content: 'image-en-switch', campaign: 'from-rocket-reddit', source: 'reddit', medium: 'paid_social' },
       ] },
+    // 2026-12-15: the Lovable Google Search campaigns are from-lovable-search-en, -es and -pt. Its landing also takes the /es and
+    // /pt pages of /ready and /ready/checklist (/ready/es, /ready/pt, /ready/checklist/es, /ready/checklist/pt), which were
+    // counting as LATAM. from-emergent… counted here from 2026-12-15 to 2026-12-16, when Emergent got its own campaign below.
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utmLabel: 'ready- or from-lovable',
       utm: /^(from[-_]lovable([-_]|$)|ready[-_](lovable|emergent|rocket|checklist|report)$)/,
-      landing: /^\/(es\/)?(ready(\/checklist)?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist and /lovable',
-      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' } },
+      landing: /^\/(es\/)?(ready(\/checklist)?(\/(es|pt))?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist (with their /es and /pt pages) and /lovable',
+      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' },
+      // The links of the launch on Thursday, Dec 17 (company network links and Google Search, sent 2026-12-16): listed at 0
+      // until a visit or an account carries them. The Google pieces are the utm_content of each ad's final URL as Google Ads
+      // has it (read 2026-12-16), not the rsa-en-<group> pattern of the sheet.
+      pieces: [
+        { content: 'li-company-1217', campaign: 'from-lovable', source: 'linkedin', medium: 'social' },
+        { content: 'x-company-1217', campaign: 'from-lovable', source: 'x', medium: 'social' },
+        { content: 'ig-company-1217', campaign: 'from-lovable', source: 'instagram', medium: 'social' },
+        { content: 'fb-company-1217', campaign: 'from-lovable', source: 'facebook', medium: 'social' },
+        { content: 'rsa-en-lov-host-alt', campaign: 'from-lovable-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-exit', campaign: 'from-lovable-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-hire', campaign: 'from-lovable-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-prod', campaign: 'from-lovable-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-sec', campaign: 'from-lovable-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-credits', campaign: 'from-lovable-search-pricing', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-lov-host-price', campaign: 'from-lovable-search-pricing', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-alt-main', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-exit-main', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-host-alt', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-host-exit', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-host-price', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-lov-price-main', campaign: 'from-lovable-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-alt-main', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-exit-main', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-host-alt', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-host-exit', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-host-price', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-lov-price-main', campaign: 'from-lovable-search-pt', source: 'google', medium: 'cpc' },
+      ] },
+    // Emergent (2026-12-16, launch Thursday, Dec 17): Emergent builders moving to Think4Ever, on the same ad accounts, told apart
+    // by utm_campaign from-emergent… (ready-emergent, the readiness report, stays in Lovable). Its links land on
+    // /ready?from=emergent: GA4 reads the entry page without its query string, so /ready is shared with Lovable and the
+    // visit's campaign decides (landingKey); a /ready visit with no Emergent campaign stays Lovable.
+    { key: 'emergent', name: 'Emergent', product: 'Emergent', icon: 'bolt', start: '2026-12-17', prefix: 'from-emergent',
+      utm: /^from[-_]emergent([-_]|$)/,
+      landing: /^\/(es\/)?(ready(\/(es|pt))?|emergent(\/es)?)\/?$/i, landingLabel: '/ready?from=emergent (also /ready/es and /ready/pt) and /emergent',
+      sources: { google_ads: 'google_ads_emergent', meta: 'meta_emergent', linkedin_ads: 'linkedin_ads_emergent', reddit_ads: 'reddit_ads_emergent' },
+      pieces: [
+        { content: 'li-company-1217', campaign: 'from-emergent', source: 'linkedin', medium: 'social' },
+        { content: 'x-company-1217', campaign: 'from-emergent', source: 'x', medium: 'social' },
+        { content: 'ig-company-1217', campaign: 'from-emergent', source: 'instagram', medium: 'social' },
+        { content: 'fb-company-1217', campaign: 'from-emergent', source: 'facebook', medium: 'social' },
+        { content: 'rsa-en-emg-alt-free', campaign: 'from-emergent-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-emg-exit-paid', campaign: 'from-emergent-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-en-emg-price-free', campaign: 'from-emergent-search-en', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-emg-alt-free', campaign: 'from-emergent-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-es-emg-price-free', campaign: 'from-emergent-search-es', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-emg-alt-free', campaign: 'from-emergent-search-pt', source: 'google', medium: 'cpc' },
+        { content: 'rsa-pt-emg-price-free', campaign: 'from-emergent-search-pt', source: 'google', medium: 'cpc' },
+      ] },
     { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
       utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(es\/)?(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
       sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything' } },
@@ -145,7 +202,8 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'lovable', label: 'Lovable · ready- and from-lovable', rule: 'any source / medium with campaign ready-lovable, ready-emergent, ready-rocket, ready-checklist or ready-report (the Production-Readiness Report for Lovable and Emergent builders, the /ready landing, no paid media), or a campaign starting from-lovable (from-lovable, from-lovable-search-en, from_lovable…, the /lovable landing)', group: 'general' },
     { key: 'anything', label: 'Anything.com · from-anything', rule: 'any source / medium with a campaign starting from-anything (from-anything, from-anything-search-en, from_anything, from-createanything…) · anything.com users moving to Think4Ever: ads and the /anything landing', group: 'general' },
     { key: 'global', label: 'Global launch · launch_ outside LATAM', rule: 'any source / medium with a launch_ campaign whose country or group code is outside LATAM, or with no code when the page does not make it LATAM (launch_meta_glb_202612, launch_search_arabic_202612, launch_meta_spain_202612…; ar is Argentina and stays LATAM) · the global launch: ads outside LATAM and the /start pages outside LATAM', group: 'general' },
-    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable, Anything.com or the global launch', group: 'general' },
+    { key: 'emergent', label: 'Emergent · from-emergent', rule: 'any source / medium with a campaign starting from-emergent (from-emergent, from-emergent-search-en, from_emergent…) · Emergent builders moving to Think4Ever: company posts and Google Search, landing /ready?from=emergent', group: 'general' },
+    { key: 'other', label: 'Other UTM', rule: 'a UTM that matches none of the program links, Meta Ads, Rocket, Lovable, Emergent, Anything.com or the global launch', group: 'general' },
     { key: 'none', label: 'No UTM', rule: 'no utm_source, utm_medium or utm_campaign', group: 'general' },
     { key: 'test', label: 'Tests', rule: 'utm_medium qa, test or prueba; source or campaign starting qa-, test- or prueba- (or _); known probes (posthog_prodcheck…)', group: 'test' },
   ];
@@ -195,8 +253,12 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // on /es/start is Global), and with no UTM or no code the page decides (startPageRegion: /es/start and the Brazil page
   // are LATAM, /start and the other languages Global). Any other landing belongs to its campaign, whatever brings the visit.
   function landingKey(page, campaign) {
-    const p = pathOf(page), hit = OWNED.find((x) => x.landing.test(p));
-    if (!hit) return 'latam';
+    const p = pathOf(page), hits = OWNED.filter((x) => x.landing.test(p));
+    if (!hits.length) return 'latam';
+    // A page two campaigns share (/ready: Lovable and Emergent) belongs to the visit's campaign when it is one of them,
+    // otherwise to the first (Lovable).
+    const byUtm = hits.length > 1 ? campaignKey(campaign) : '';
+    const hit = hits.find((x) => x.key === byUtm) || hits[0];
     if (!hit.sharedLanding) return hit.key;
     return (campaignRegion(campaign) || startPageRegion(p)) === 'global' ? hit.key : 'latam';
   }

@@ -17,6 +17,8 @@
     // impressions (reddit_ads or a campaign's reddit_ads_rocket…), step 1 holds none for Reddit, so its visits are kept
     // apart from the step % (impBase). Once it has, they count like any network (or as past ads in channelRows).
     { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'reddit_ads' },
+    // X ads (2026-12-14): x or twitter with a paid medium. No X Ads connector yet, so kept apart from the step % like Reddit was.
+    { label: 'X', match: (r) => /^(x|twitter|t\.co|x\.com|twitter\.com)$/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'x_ads' },
   ];
   // Origin of the other landing sessions (organic and other sources), first match wins.
   const ORIGINS = [
@@ -679,7 +681,7 @@
       const n = steps[i] && steps[i].rocketOut;
       if (n > 0) people.push(`${U.fmt(n)} ${n === 1 ? one : many}`);
     });
-    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM in steps 4 to 7 (${people.join(', ')})` : '';
+    const who = people.length ? `the people whose first-touch campaign starts with from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM in steps 4 to 7 (${people.join(', ')})` : '';
     if (!landing && !who) return '';
     return `<p class="card-note">Rocket, Lovable, Anything.com and Global launch have their own funnels in their tabs and are left out of LATAM: ${[landing, who].filter(Boolean).join(', and ')}. The overall goal above still counts every account.</p>`;
   }
@@ -798,13 +800,16 @@
   function campaignsCard(from, to) {
     const U = A.ui, D = A.D, P = A.paid;
     const latam = funnelSteps(from, to, 'all', 'latam'), lp = D.paidTotals(from, to);
-    const rows = [{ name: 'LATAM', go: 'executive', spend: lp.spend, impressions: lp.impressions, sessions: latam[2].n, accounts: latam[4].n, projects: latam[6].n }];
+    // Builders (first builder step) by the campaign of their first-touch UTM; no UTM counts in LATAM, like accounts.
+    const bAll = D.activatedByUtm ? D.activatedByUtm(from, to) : null;
+    const bOf = (key) => (bAll ? bAll.filter((r) => A.channels.campaignKey(r.campaign === '(not set)' ? '' : r.campaign) === key).reduce((s, r) => s + r.people, 0) : null);
+    const rows = [{ name: 'LATAM', go: 'executive', spend: lp.spend, impressions: lp.impressions, sessions: latam[2].n, accounts: latam[4].n, projects: latam[6].n, builders: bOf('latam') }];
     for (const c of A.channels.CAMPAIGNS.filter((x) => x.utm)) {
       const t = A.campaignTotals ? A.campaignTotals(c.key, from, to) : null;
-      if (t) rows.push({ name: c.name, go: `${c.key}/executive`, start: c.start, spend: t.spend, impressions: t.impressions, sessions: t.sessions, accounts: t.accounts, projects: t.projects });
+      if (t) rows.push({ name: c.name, go: `${c.key}/executive`, start: c.start, spend: t.spend, impressions: t.impressions, sessions: t.sessions, accounts: t.accounts, projects: t.projects, builders: bOf(c.key) });
     }
     const sum = (k) => (rows.every((r) => r[k] == null) ? null : rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
-    const total = { total: true, spend: sum('spend'), impressions: sum('impressions'), sessions: sum('sessions'), accounts: sum('accounts'), projects: sum('projects') };
+    const total = { total: true, spend: sum('spend'), impressions: sum('impressions'), sessions: sum('sessions'), accounts: sum('accounts'), projects: sum('projects'), builders: sum('builders') };
     const today = U.today();
     // Row 7.2 of the global launch checklist (2026-12-11): a campaign that started inside the window and whose sources
     // returned nothing yet reads "no activity yet as of <last sync>" with dashes, not a row of zeros. On 2026-12-10
@@ -822,9 +827,11 @@
         { t: 'Landing sessions', num: 1, f: (r) => num(r.sessions, r) },
         { t: 'Accounts', num: 1, f: (r) => num(r.accounts, r) },
         { t: 'Spend per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
+        { t: 'Builders', num: 1, f: (r) => num(r.builders, r) },
+        { t: 'Spend per builder', num: 1, f: (r) => (r.spend && r.builders ? U.money(P.cost(r.spend, r.builders)) : '–') },
         { t: 'Projects', num: 1, f: (r) => num(r.projects, r) },
       ], rows.concat([total]), (r) => (r.total ? 'row-total' : ''))
-        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM: /start, /fr/start, /es-es/start…); LATAM is everything else. On a /start page the region code of the campaign decides first (launch_meta_co… is LATAM, launch_meta_spain… is Global), and with no UTM the page decides: /es/start and the Brazil page are LATAM\'s. No activity yet = the campaign started in these dates and no source has a row for it at the last sync. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
+        + '<p class="card-note">A campaign = its UTM campaign (from-rocket…, from-lovable…, from-emergent…, ready-…, from-anything…, launch_ outside LATAM) and its landing (/rocket, /lovable, /ready, /anything, and the /start pages outside LATAM: /start, /fr/start, /es-es/start…); LATAM is everything else. On a /start page the region code of the campaign decides first (launch_meta_co… is LATAM, launch_meta_spain… is Global), and with no UTM the page decides: /es/start and the Brazil page are LATAM\'s. No activity yet = the campaign started in these dates and no source has a row for it at the last sync. Ad spend and impressions are paid ads only, in US dollars converted at sync. Landing sessions = GA4 sessions on each landing, tests out. Accounts and projects = PostHog people by first-touch campaign, internal excluded. Spend per account divides by every account of the campaign, organic ones included.</p>' });
   }
   function render() {
     const U = A.ui, S = A.S;

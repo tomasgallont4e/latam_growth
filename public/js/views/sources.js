@@ -3,6 +3,13 @@
    status and note per source (api/sources/:key), load history and definitions. */
 (function (A) {
   const SV = { sel: null };
+  // Ad platforms (lib/adsSync.js): the whole history in a full load, the last days in a delta.
+  function adsLoads(s) {
+    const U = A.ui, esc = U.esc, a = s.ads;
+    const full = a.last_full ? `last one ${esc(U.stamp(a.last_full))}, history since ${esc(a.full_from || '–')}` : 'none yet: the next sync is a full load';
+    const last = a.mode === 'delta' ? ` The last sync was a delta from ${esc(a.delta_from)}.` : a.mode === 'full' ? ' The last sync was a full load.' : '';
+    return `Full load (the whole history) every ${U.fmt(a.fullEveryDays)} days or with Full reload: ${full}. Delta (the last ${U.fmt(a.deltaDays)} days, older days stay as they are) on every other sync.${last}`;
+  }
   function detail(s) {
     const U = A.ui, esc = U.esc;
     const loads = (A.S.data.synclog || []).filter((r) => r.source === s.key);
@@ -17,6 +24,8 @@
         <dt>Automatic sync</dt><dd>${s.auto ? U.pill('success', 'Configured') : U.pill('neutral', 'Not configured: manual or CSV')}</dd>
         <dt>Last load</dt><dd class="mono">${s.last_sync ? esc(U.stamp(s.last_sync)) : 'No loads yet'}</dd>
         <dt>Data window</dt><dd>${esc(s.window || '–')}</dd>
+        <dt>Data complete through</dt><dd>${s.complete ? `${esc(U.freshDay ? U.freshDay(s.complete) : U.dshort(s.complete.through))}${U.freshTip ? ` · ${esc(U.freshTip(s))}` : ''}` : s.key === 'clarity' ? 'Last 72 hours only, no days' : '–'}</dd>
+        ${s.ads ? `<dt>Full and delta loads</dt><dd>${adsLoads(s)}</dd>` : ''}
         <dt>Recent loads</dt><dd>${loads.length ? `${loads.length} in the last 30 loads${loads.some((r) => r.error) ? ` · ${U.pill('error', `${loads.filter((r) => r.error).length} with errors`)}` : ''}` : 'None in the last 30 loads'}</dd>
         <dt>Note</dt><dd>${esc(s.note || '–')}</dd></dl>
         <form id="source-form" class="form-row mt-16" data-key="${esc(s.key)}">
@@ -24,6 +33,7 @@
           <label class="field grow"><span>Status note</span><input name="note" maxlength="300" value="${esc(s.note || '')}" placeholder="What is pending, who is on it"></label>
           <button class="btn btn-primary">${U.icon('floppy-disk')} Save status</button>
           ${s.auto ? `<button type="button" class="btn btn-secondary" data-sync="${esc(s.key)}">${U.icon('rotate')} Sync now</button>` : ''}
+          ${s.auto && s.ads ? `<button type="button" class="btn btn-secondary" data-sync="${esc(s.key)}" data-full="1" title="Reads the whole history again">${U.icon('database')} Full reload</button>` : ''}
         </form>`,
     });
   }
@@ -40,6 +50,7 @@
     const cards = ss.map((s) => `<article class="card source-card${SV.sel === s.key ? ' is-selected' : ''}" data-src="${esc(s.key)}" tabindex="0" role="button" aria-label="Open ${esc(s.name)} details">
       <div class="source-head"><div><div class="card-title">${esc(s.name)}</div><div class="card-sub">${esc(s.area || '')}</div></div>${U.statePill(s.state)}</div>
       <p class="source-provides">${esc(s.provides || '')}</p>
+      ${s.complete ? `<div class="source-fresh" title="${esc(U.freshTip ? U.freshTip(s) : '')}">Data complete through <b>${esc(U.freshDay ? U.freshDay(s.complete) : U.dshort(s.complete.through))}</b>${(s.complete.not_final || []).length ? ` · ${s.complete.not_final.length} later day(s) not final` : ''}${s.complete.tz === 'UTC' ? ' (UTC day)' : ''}</div>` : ''}
       <div class="source-foot"><span class="mono">${s.last_sync ? `Last load ${esc(U.stamp(s.last_sync))}` : 'No loads yet'}</span>${s.auto ? `<button type="button" class="btn btn-secondary btn-sm" data-sync="${esc(s.key)}">${U.icon('rotate')} Sync now</button>` : U.pill('neutral', 'Manual / CSV')}</div></article>`).join('');
     const sel = ss.find((s) => s.key === SV.sel);
     const history = U.table([
@@ -64,7 +75,8 @@
   async function sync(btn) {
     const U = A.ui;
     btn.disabled = true; const label = btn.innerHTML; btn.innerHTML = `${U.icon('spinner', 'fa-solid', 'fa-spin')} Syncing…`;
-    try { const r = await A.api(`api/sync/${encodeURIComponent(btn.dataset.sync)}`, { method: 'POST' }); U.toast(`Synced: ${r.metrics} rows`); await A.load(); }
+    const full = btn.dataset.full === '1';
+    try { const r = await A.api(`api/sync/${encodeURIComponent(btn.dataset.sync)}${full ? '?mode=full' : ''}`, { method: 'POST' }); U.toast(`${r.mode === 'delta' ? 'Delta synced' : full || r.mode === 'full' ? 'Full load done' : 'Synced'}: ${r.metrics} rows`); await A.load(); }
     catch (err) { if (err.message !== 'code') U.toast(err.message, 'error'); btn.disabled = false; btn.innerHTML = label; }
   }
   function mount(el) {

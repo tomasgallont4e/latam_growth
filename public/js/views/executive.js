@@ -175,11 +175,11 @@
     A.api(`api/product/metrics?cutoff=${encodeURIComponent(cutoff)}`).then((d) => {
       if (state.product.key !== key) return;
       state.product = { key, status: 'loaded', data: { ...(d || {}), projectDays: (d && d.projectDays) || [] } };
-      A.render();
+      (A.renderSoon || A.render)();
     }).catch((e) => {
       if (state.product.key !== key) return;
       state.product = { key, status: 'error', error: (e && e.message) || 'request failed' };
-      A.render();
+      (A.renderSoon || A.render)();
     });
   }
   const BRIEF_EMPTY = { loading: 'Loading…', nodata: 'No data' };
@@ -212,14 +212,31 @@
     A.api(`api/daily-funnel?month=${encodeURIComponent(month)}`).then((d) => {
       if (state.daily.month !== month) return;
       state.daily = { ...state.daily, status: 'loaded', data: d || {} };
-      A.render();
+      (A.renderSoon || A.render)();
     }).catch((e) => {
       if (state.daily.month !== month) return;
       state.daily = { ...state.daily, status: 'error', error: (e && e.message) || 'request failed' };
-      A.render();
+      (A.renderSoon || A.render)();
     });
   }
   const dfVal = (v, kind) => (v == null ? '<span class="text-muted">–</span>' : kind === 'money' ? money(v) : U.fmt(v));
+  // A value with its state (lib/dailyFunnel.js, 2026-12-16): final (plain), not final (marked: it can still change) or
+  // not received (the source has not sent that day; never shown as 0). A row without states keeps the plain value.
+  const DF_NF = 'Arrived but not final: the source can still change this day.';
+  const DF_NR = 'The source has not loaded this day yet. It is not a 0.';
+  const dfMark = (html, st) => (st === 'not_final' ? `<span class="df-nf" title="${DF_NF}">${html}</span>` : html);
+  const dfCell = (x, field, kind) => {
+    const st = x.state && x.state[field];
+    if (x[field] == null) return st === 'not_received' ? `<span class="df-nr" title="${DF_NR}">Not received</span>` : '<span class="text-muted">–</span>';
+    return dfMark(kind === 'money' ? money(x[field]) : U.fmt(x[field]), st);
+  };
+  const dfCost = (x) => {
+    const v = x.metrics && x.metrics.costPerAccountBlended;
+    if (v == null) return '<span class="text-muted">–</span>';
+    const st = x.state && [x.state.spend, x.state.accounts].some((s) => s && s !== 'final') ? 'not_final' : 'final';
+    return dfMark(money(v), st);
+  };
+  const dfLegend = '<p class="card-note df-legend">Plain number: final. <span class="df-nf">123</span>: arrived, not final (can still change). <span class="df-nr">Not received</span>: the source has not sent that day yet, never a 0. Hover a value for its detail.</p>';
   const DF_STATUS = { loaded: ['success', 'Loaded'], no_data: ['warning', 'No data'], not_connected: ['neutral', 'Not connected'], pending: ['warning', 'Pending'] };
   function dailyBody() {
     const d = state.daily;
@@ -238,28 +255,30 @@
     const opt = (list, cur, all) => `<option value="">${all}</option>${list.map((v) => `<option value="${U.esc(v)}"${v === cur ? ' selected' : ''}>${U.esc(v)}</option>`).join('')}`;
     const filters = `<div class="form-row"><label class="field"><span>Channel</span><select data-df-channel aria-label="Channel">${opt(channels, d.channel, 'All channels')}</select></label><label class="field"><span>Campaign</span><select data-df-campaign aria-label="Campaign">${opt(campaigns, d.campaign, 'All campaigns')}</select></label></div>`;
     const cols = [
-      { t: 'Spend', num: 1, f: (x) => dfVal(x.spend, 'money') },
-      { t: 'Impressions', num: 1, f: (x) => dfVal(x.impressions) },
-      { t: 'Clicks', num: 1, f: (x) => dfVal(x.clicks) },
-      { t: 'Sessions', num: 1, f: (x) => dfVal(x.sessions) },
-      { t: 'Forms', num: 1, f: (x) => dfVal(x.forms) },
-      { t: 'Accounts', num: 1, f: (x) => dfVal(x.accounts) },
-      { t: 'Projects', num: 1, f: (x) => dfVal(x.projects) },
+      { t: 'Spend', num: 1, f: (x) => dfCell(x, 'spend', 'money') },
+      { t: 'Impressions', num: 1, f: (x) => dfCell(x, 'impressions') },
+      { t: 'Clicks', num: 1, f: (x) => dfCell(x, 'clicks') },
+      { t: 'Sessions', num: 1, f: (x) => dfCell(x, 'sessions') },
+      { t: 'Forms', num: 1, f: (x) => dfCell(x, 'forms') },
+      { t: 'Accounts', num: 1, f: (x) => dfCell(x, 'accounts') },
+      { t: 'Projects', num: 1, f: (x) => dfCell(x, 'projects') },
     ];
     const totals = U.table([
-      { t: 'Day', f: (x) => `${U.esc(U.dshort(x.date))}${x.partial ? ' <span class="pill pill-neutral">Today · partial</span>' : ''}` },
+      { t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => `${U.esc(U.dshort(x.date))}${x.partial ? ' <span class="pill pill-neutral">Today · partial</span>' : ''}` },
       ...cols.slice(0, 6),
-      { t: 'Logins', num: 1, f: (x) => dfVal(x.logins) },
+      { t: 'Logins', num: 1, f: (x) => dfCell(x, 'logins') },
       ...cols.slice(6),
-      { t: 'Cost per account', num: 1, f: (x) => dfVal(x.metrics && x.metrics.costPerAccountBlended, 'money') },
+      { t: 'Cost per account', num: 1, f: dfCost },
     ], (r.days || []).slice().reverse());
     const filtered = rows.filter((x) => (!d.channel || x.channel === d.channel) && (!d.campaign || x.campaign === d.campaign));
     const detail = filtered.length
-      ? U.table([{ t: 'Day', f: (x) => U.esc(U.dshort(x.date)) }, { t: 'Channel', f: (x) => U.esc(x.channel) }, { t: 'Campaign', f: (x) => U.esc(x.campaign) }, ...cols], filtered.slice(0, 200))
+      ? U.table([{ t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => U.esc(U.dshort(x.date)) }, { t: 'Channel', f: (x) => U.esc(x.channel) },
+        // A row joined through a campaign link carries the utm_campaign; its ad campaigns follow.
+        { t: 'Campaign', f: (x) => `${U.esc(x.campaign)}${x.ad_campaigns && x.ad_campaigns.length && (x.ad_campaigns.length > 1 || x.ad_campaigns[0].toLowerCase() !== String(x.campaign).toLowerCase()) ? `<small class="text-muted df-ads">Ads: ${U.esc(x.ad_campaigns.join(', '))}</small>` : ''}` }, ...cols], filtered.slice(0, 200))
       : U.empty('No rows', 'No row matches this channel and campaign.', 'filter');
     const notes = (r.notes || []).map((n) => `<li>${U.esc(n)}</li>`).join('');
     const byDay = `${filters}${detail}${filtered.length > 200 ? `<p class="card-note">Showing the first 200 of ${U.fmt(filtered.length)} rows.</p>` : ''}`;
-    return `${stages ? `<ul class="cf-notes">${stages}</ul>` : ''}<h4 class="cf-sub">Daily totals</h4>${totals}${fold('df-detail', `By day, channel and campaign · ${U.fmt(rows.length)} rows`, byDay)}${notes ? fold('df-notes', 'How it is calculated', `<ul class="cf-notes">${notes}</ul>`) : ''}`;
+    return `${stages ? `<ul class="cf-notes">${stages}</ul>` : ''}<h4 class="cf-sub">Daily totals</h4>${dfLegend}${totals}${fold('df-detail', `By day, channel and campaign · ${U.fmt(rows.length)} rows`, byDay)}${notes ? fold('df-notes', 'How it is calculated', `<ul class="cf-notes">${notes}</ul>`) : ''}`;
   }
   // ---------- Month review (lib/monthReview.js): same-days comparison, channels and campaigns.
   function ensureReview(month) {
@@ -481,11 +500,11 @@
         A.api(`api/executive?month=${encodeURIComponent(requested)}&goalMonth=${encodeURIComponent(requested)}`).then((data) => {
           if (state.month === requested) { state.data = data; state.error = ''; }
           state.loading = false;
-          A.render();
+          (A.renderSoon || A.render)();
         }).catch((error) => {
           state.loading = false;
           state.error = error.message || 'The Executive data did not load.';
-          A.render();
+          (A.renderSoon || A.render)();
         });
       }
       return U.section('Executive', 'Loading the selected month…', U.card({ title: 'Executive', body: '<p class="card-note">Loading…</p>' }));

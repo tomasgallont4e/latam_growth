@@ -59,7 +59,7 @@
     const PST = { live: ['success', 'Live'], broken: ['error', 'Check links'], preview: ['info', 'Preview'] };
     const details = `<div class="detail-group">
       ${U.details('Sign-up log', `${shown.length} shown${S.exInt && all.length > shown.length ? ` · ${all.length - shown.length} internal hidden` : ''}`, shown.length ? U.table([
-        { t: 'Date', f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Form', k: 'form' }, { t: 'Channel', f: (r) => U.esc(r.channel || r.source || '') }, { t: 'Country', k: 'country' },
+        { t: 'Date', tz: U.tzFor(['hubspot']), f: (r) => `<span class="mono">${U.dshort(r.date)}</span>` }, { t: 'Form', k: 'form' }, { t: 'Channel', f: (r) => U.esc(r.channel || r.source || '') }, { t: 'Country', k: 'country' },
         { t: 'Campaign', f: (r) => { const c = D.formCampaign(r); return c ? `<code>${U.esc(c)}</code>` : dash; } },
         { t: 'Persona', f: (r) => { const p = D.formPersona(r); return p ? U.pill('info', p) : dash; } },
         { t: 'UTM source / medium', f: (r) => U.esc(`${r.utm_source || '(not set)'} / ${r.utm_medium || '(not set)'}`) },
@@ -70,7 +70,7 @@
         { t: 'Event occurrences', num: 1, f: (r) => U.fmt(r.count) },
       ], evRows) + '<p class="card-note">These are event counts, not unique people. Use the PostHog ordered funnel for person-level progression; GA4 events are not added to sign-ups.</p>' : U.empty('No GA4 conversion-intent events in this period')) : U.awaiting('ga4'))}
       ${U.details('Platform activity (PostHog)', platRows.length ? `${platRows.length} days` : '', people ? (platRows.length ? U.table([
-        { t: 'Date', f: (r) => `<span class="mono">${U.dshort(r.d)}</span>` }, { t: 'New people', num: 1, f: (r) => U.fmt(r.p) }, { t: 'Active people', num: 1, f: (r) => U.fmt(r.a) },
+        { t: 'Date', tz: U.tzFor(['posthog']), f: (r) => `<span class="mono">${U.dshort(r.d)}</span>` }, { t: 'New people', num: 1, f: (r) => U.fmt(r.p) }, { t: 'Active people', num: 1, f: (r) => U.fmt(r.a) },
       ], platRows) : U.empty('No platform activity in this period')) : U.awaiting('posthog', 'Observed people, active people and product events will appear here'))}
       ${U.details('Observed product people by campaign and persona (PostHog)', saRows.length ? `${saRows.length} combinations` : '', !sa || (S.exInt && !saClassified)
         ? (D.has('posthog', 'ph_new_persons') ? U.empty('Appears after the next PostHog sync', 'New observed people grouped by first-touch UTM; known internals excluded when selected.', 'users') : U.awaiting('posthog', 'New observed people by first-touch campaign and persona'))

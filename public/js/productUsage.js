@@ -180,6 +180,34 @@ function planCredits(contacts = [], today) {
   };
 }
 
+// Who is using credits (asked 2026-12-13, "no solo quien cambia de cuenta free a paga"): one row per external contact
+// with t4e_credits_used > 0, free or paid, most recent credit use first, with the portal user id and the email (the email
+// asked the same day; no name). tier: 'free' (Think Free), 'paid' (another plan with an active subscription) or '' (no plan set / not active).
+// Early Builders (the Developer Network program; asked 2026-12-13 to mark or leave them out of who is using credits): the
+// HubSpot contact carries the program tag (t4e_tags early_builders), the program (t4e_program developer_network), a
+// Developer Program origin (t4e_dn_origin, the rule lib/earlyBuilders.js counts members by) or an early_builders_* campaign.
+function isEarlyBuilder(c = {}) {
+  const low = (v) => String(v || '').trim().toLowerCase();
+  return /(^|[^a-z_])early_builders($|[^a-z_])/.test(low(c.tags)) || low(c.program) === 'developer_network'
+    || ['builder_list', 'paid_media', 'own'].includes(low(c.dn_origin)) || /^early_builders_/.test(low(c.campaign));
+}
+function creditUsers(contacts = [], today) {
+  const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const day = (d) => (DAY.test(String(d || '')) && (!today || d <= today) ? d : null);
+  return contacts.filter((c) => !c.internal && num(c.used) > 0).map((c) => {
+    const code = String(c.code || '').trim(), name = String(c.plan || '').trim(), status = String(c.status || '').trim().toLowerCase();
+    const started = day(c.started), cancelled = day(c.cancelled);
+    const free = code.toLowerCase() === 'think-free' || name.toLowerCase() === 'think free';
+    const paying = status === 'active' || (!!started && !(cancelled && cancelled >= started));
+    return {
+      user_id: String(c.user_id || '').trim().slice(0, 40), email: String(c.email || '').trim().toLowerCase().slice(0, 120), tier: free ? 'free' : (code || name) && paying ? 'paid' : '',
+      plan: (name || code).slice(0, 60), used: num(c.used), remaining: num(c.remaining),
+      last_used: day(c.last_used), signed_up: day(c.signed_up), campaign: String(c.campaign || '').trim().slice(0, 120),
+      early_builder: isEarlyBuilder(c),
+    };
+  }).sort((a, b) => String(b.last_used || '').localeCompare(String(a.last_used || '')) || (b.used || 0) - (a.used || 0));
+}
+
 // New accounts that moved to paid: external accounts created from `since` to the cutoff whose
 // first subscription_started falls on or after the account day. Still paying = no cancellation
 // on or after that start. accounts: rows of summarize() plus paid_started, paid_plan, paid_cancelled.
@@ -208,7 +236,7 @@ function paidConversion({ accounts = [], since, cutoff }) {
   };
 }
 
-  const api = { summarize, monthlyChurn, creditUsage, planCredits, paidConversion, bogotaYesterday, addDays, ACTIVE_WINDOW, ACTIVATION_DAYS };
+  const api = { summarize, monthlyChurn, creditUsage, planCredits, creditUsers, isEarlyBuilder, paidConversion, bogotaYesterday, addDays, ACTIVE_WINDOW, ACTIVATION_DAYS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else if (root && root.App) root.App.productUsage = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -30,7 +30,7 @@
   // The program-to-date line every tab starts with.
   function head(s, what) {
     const U = A.ui;
-    const at = s && s.snapshotAt ? ` Last read ${U.esc(U.stamp(s.snapshotAt))} UTC.` : '';
+    const at = s && s.snapshotAt ? ` Last read ${U.esc(U.stamp(s.snapshotAt))}.` : '';
     return `${U.esc(what)} Program to date, since Oct 1, 2026 (HubSpot and PostHog).${at}`;
   }
   function waiting() {

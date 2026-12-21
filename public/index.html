@@ -20,6 +20,8 @@
       <div class="nav-section-label">Dashboards</div>
       <button class="nav-item active" data-page="overview"><i class="fa-solid fa-table-cells"></i>Overview</button>
       <button class="nav-item" data-page="global"><i class="fa-solid fa-map-location-dot"></i>Global view</button>
+      <!-- YouTube channel (2026-12-19): js/views/youtube.js, lib/youtube.js. -->
+      <button class="nav-item" data-page="youtube"><i class="fa-brands fa-youtube"></i>YouTube</button>
       <div class="nav-section-label">Campaigns</div>
       <!-- One folding group per campaign (LATAM, Rocket, Lovable, Anything.com, Global launch), drawn by js/router.js from js/channels.js CAMPAIGNS. -->
       <div id="nav-campaigns"></div>
@@ -33,9 +35,23 @@
       </div></details>
       <div class="nav-section-label">Operate</div>
       <button class="nav-item" data-page="ads"><i class="fa-solid fa-rectangle-ad"></i>Ad loader</button>
+      <button class="nav-item" data-page="changes"><i class="fa-solid fa-clock-rotate-left"></i>Change log</button>
+      <button class="nav-item" data-page="register"><i class="fa-solid fa-table-list"></i>Campaign register</button>
+      <button class="nav-item" data-page="adresults"><i class="fa-solid fa-chart-column"></i>Ad results</button>
+      <button class="nav-item" data-page="plan"><i class="fa-solid fa-scale-balanced"></i>Plan vs spend</button>
+      <button class="nav-item" data-page="activities"><i class="fa-solid fa-bullhorn"></i>Activities and costs</button>
+      <button class="nav-item" data-page="landinglog"><i class="fa-solid fa-file-pen"></i>Landing history</button>
+      <!-- Analyst list group D (2026-12-16): js/views/insights.js and js/views/tracking.js. -->
+      <button class="nav-item" data-page="path"><i class="fa-solid fa-route"></i>Customer path</button>
+      <button class="nav-item" data-page="hourly"><i class="fa-solid fa-clock"></i>By hour</button>
+      <button class="nav-item" data-page="warnings"><i class="fa-solid fa-bell"></i>Warnings<span class="nav-count"></span></button>
+      <button class="nav-item" data-page="tracking"><i class="fa-solid fa-stethoscope"></i>Tracking health</button>
+      <!-- Analyst list group E (2026-12-16): js/views/numhistory.js. -->
+      <button class="nav-item" data-page="numhistory"><i class="fa-solid fa-code-compare"></i>Number history</button>
       <div class="nav-section-label">Data</div>
       <button class="nav-item" data-page="sources"><i class="fa-solid fa-database"></i>Data Sources</button>
       <button class="nav-item" data-page="csv"><i class="fa-solid fa-file-arrow-up"></i>CSV Import</button>
+      <button class="nav-item" data-page="links"><i class="fa-solid fa-link"></i>Campaign links</button>
       <button class="nav-item" data-page="notes"><i class="fa-regular fa-message"></i>Timeline Notes</button>
       <div class="sidebar-spacer"></div>
       <div class="user-card"><span class="user-avatar" id="user-avatar">–</span><div class="user-meta"><div class="user-name" id="user-name">Loading…</div><div class="user-role" id="user-role"></div></div></div>
@@ -59,7 +75,7 @@
             <div class="filter-field range-field" id="range-field" role="group" aria-labelledby="range-label">
               <span class="filter-label" id="range-label">Dates</span>
               <span class="range-pair"><input type="date" id="range-from" aria-label="From" aria-describedby="help-range"><span class="range-sep">to</span><input type="date" id="range-to" aria-label="To" aria-describedby="help-range"><button type="button" class="range-reset" id="range-reset" hidden><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Whole month</button></span>
-              <small class="filter-help" id="help-range">Change the days to see part of the month or other dates. Goals still use the month.</small>
+              <small class="filter-help" id="help-range">Change the days to see part of the month or other dates. Goals still use the month. Each source counts its days in its own time zone: Google Ads Toronto, Reddit New York, PostHog and LinkedIn UTC, Meta, GA4 and HubSpot Bogota. The strip at the top of each page shows them.</small>
             </div>
             <div class="filter-field grain-field">
               <label class="filter-label" for="period">Group by</label>
@@ -96,12 +112,14 @@
   <script src="js/aggregate.js"></script>
   <script src="js/assistant.js"></script>
   <script src="js/productUsage.js"></script>
+  <script src="js/productPeople.js"></script>
   <script src="js/ceoBrief.js"></script>
   <script src="js/regions.js"></script>
   <script src="js/views/overview.js"></script>
   <script src="js/views/executive.js"></script>
   <script src="js/views/acquisition.js"></script>
   <script src="js/views/conversion.js"></script>
+  <script src="js/views/productPeople.js"></script>
   <script src="js/views/product.js"></script>
   <script src="js/views/social.js"></script>
   <script src="js/views/landing.js"></script>
@@ -115,6 +133,15 @@
   <script src="js/views/sources.js"></script>
   <script src="js/views/csv.js"></script>
   <script src="js/views/notes.js"></script>
+  <script src="js/views/changes.js"></script>
+  <script src="js/views/links.js"></script>
+  <script src="js/views/register.js"></script>
+  <script src="js/views/adresults.js"></script>
+  <script src="js/views/records.js"></script>
+  <script src="js/views/insights.js"></script>
+  <script src="js/views/tracking.js"></script>
+  <script src="js/views/numhistory.js"></script>
+  <script src="js/views/youtube.js"></script>
   <script src="js/router.js"></script>
   <script src="js/app.js"></script>
 </body>

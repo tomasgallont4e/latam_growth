@@ -73,9 +73,12 @@ test('Reddit Ads reads impressions, clicks and spend by day and campaign, spend 
   assert.ok(api[0].url.endsWith('/ad_accounts/a2_k5j5ji4bipnt'), 'the account is asked with its a2_ id');
   assert.equal(api.filter((c) => c.url.includes('/campaigns')).length, 2, 'both campaign pages');
 
-  // One report call for the window, by day and campaign, in the account's time zone.
-  const reports = api.filter((c) => c.url.endsWith('/reports'));
+  // One report call for the window, by day and campaign, in the account's time zone; a second one by day and ad feeds
+  // the results per ad (lib/adPlatforms.js).
+  const all = api.filter((c) => c.url.endsWith('/reports'));
+  const reports = all.filter((c) => JSON.parse(c.body).data.breakdowns.includes('CAMPAIGN_ID'));
   assert.equal(reports.length, 1);
+  assert.deepEqual(all.filter((c) => !reports.includes(c)).map((c) => JSON.parse(c.body).data.breakdowns), [['DATE', 'AD_ID']]);
   assert.equal(reports[0].method, 'POST');
   assert.deepEqual(JSON.parse(reports[0].body), { data: {
     breakdowns: ['DATE', 'CAMPAIGN_ID'], fields: ['IMPRESSIONS', 'CLICKS', 'SPEND'],

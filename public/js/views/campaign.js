@@ -8,14 +8,14 @@
      Social       results by piece and the campaign's LinkedIn posts
      Landing      the campaign landing and its visitors by app
    Product usage, Pages and Targets are the LATAM views read for the campaign (A.S.campaign, set by router.js).
-   A campaign = utm_campaign starting with its prefix (from-rocket, from-lovable; Lovable also ready-…, channels.js utmLabel), wherever it comes from. Its ads run on
+   A campaign = utm_campaign starting with its prefix (from-rocket, from-lovable; Lovable also ready-… and from-emergent…, channels.js utmLabel), wherever it comes from. Its ads run on
    the same ad accounts as Rocket: lib/latamScope.js moves their campaign rows to <platform>_<campaign> (google_ads_rocket,
    meta_lovable…), lib/connectors.js labels their GA4 paid sessions the same way, and none of it counts in LATAM.
    Accounts come from PostHog first-touch UTMs, the campaign setup from the read-only Google Ads snapshots (ads_config,
    ads_config_ads). The funnel is the Overview funnel (A.funnelKit, views/overview.js) read for the campaign only. */
 (function (A) {
   const ATTRIBUTION_FROM = '2026-11-06'; // first-touch UTMs reach PostHog from this day (views/acquisition.js)
-  // How the tab names the campaign's UTM rule: its prefix, or utmLabel when the rule is wider (Lovable: ready- or from-lovable).
+  // How the tab names the campaign's UTM rule: its prefix, or utmLabel when the rule is wider (Lovable: ready-, from-lovable or from-emergent).
   const tagOf = (c) => c.utmLabel || c.prefix;
   // The paid platforms a campaign can run on, by the base source of its rows (CAMPAIGNS sources). parent = the stored
   // source, to tell "connected, no campaign row in the dates" (zero) from "not connected" (pending). network = the
@@ -46,6 +46,8 @@
     { key: 'meta', name: 'Meta ads · Instagram and Facebook', type: 'Paid', paid: true },
     { key: 'linkedin_ads', name: 'LinkedIn ads', type: 'Paid', paid: true },
     { key: 'reddit_ads', name: 'Reddit ads', type: 'Paid', paid: true },
+    // X ads (2026-12-14): visits and accounts by UTM; spend, impressions and clicks wait on an X Ads API connector.
+    { key: 'x_ads', name: 'X ads', type: 'Paid' },
     { key: 'linkedin', name: 'LinkedIn posts', type: 'Organic' },
     { key: 'meta_organic', name: 'Instagram and Facebook posts', type: 'Organic' },
     { key: 'x', name: 'X posts', type: 'Organic' },
@@ -72,7 +74,7 @@
     if (/reddit/.test(s)) return A.paid.paidMedium(r.medium) ? 'reddit_ads' : 'reddit';
     if (/linkedin/.test(s)) return 'linkedin';
     if (/^(instagram|facebook|ig|fb|meta)$/.test(s)) return 'meta_organic';
-    if (/^(x|twitter|t\.co)$/.test(s)) return 'x';
+    if (/^(x|twitter|t\.co|x\.com|twitter\.com)$/.test(s)) return A.paid.paidMedium(r.medium) ? 'x_ads' : 'x';
     if (/^(email|organizer|newsletter)$/.test(m) || /^(email|hs_email|hs_automation)$/.test(s)) return 'email';
     if (m === 'community' || /^(devto|dev\.to|indiehackers|indie[-_]hackers|discord|hackernews|hacker[-_]news|hn|news\.ycombinator\.com)$/.test(s)) return 'community';
     if (m === 'directory' || /^(g2|saashub|producthunt|alternativeto)$/.test(s)) return 'directory';
@@ -94,6 +96,18 @@
     const rows = (posts.rows || []).filter((r) => r.date >= from && r.date <= to && r.impressions != null && A.isCampaignPost(c.key, r));
     const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
     return { posts: rows.length, impressions: sum('impressions'), clicks: sum('clicks') };
+  }
+  // The campaign's own Instagram and Facebook accounts (lib/socialAccounts.js, the Meta sync's social_accounts table,
+  // 2026-12-14): views in the dates, and the posts published in them with their likes and comments. Each number is null
+  // until the Meta token can read it (views need instagram_manage_insights, posts instagram_basic).
+  function brandOf(c, from, to) {
+    const D = A.D, snap = D.snap('meta', 'social_accounts');
+    const rows = ((snap && snap.rows) || []).filter((r) => r.campaign === c.key);
+    if (!rows.length) return null;
+    const ids = new Set(rows.filter((r) => r.read).map((r) => String(r.id)));
+    const sum = (metric, field) => (rows.some((r) => r.read && r[field] != null) && D.has('meta', metric) ? D.sum('meta', metric, (m) => ids.has(String(m.dim_value)), from, to) : null);
+    const missing = ((snap.token_check || []).filter((t) => !t.error).sort((a, b) => a.missing.length - b.missing.length)[0] || {}).missing || [];
+    return { accounts: rows.length, read: ids.size, views: sum('social_views', 'views'), posts: sum('social_posts', 'recent_posts'), likes: sum('social_likes', 'likes'), comments: sum('social_comments', 'comments'), missing };
   }
   // Each paid platform's numbers for the campaign in the dates (D.paidStats) and their sum, in US dollars. A platform
   // whose source is connected but has no campaign row in the dates reads 0; one never connected stays null (pending).
@@ -153,7 +167,10 @@
     const impSrc = `${impKnown.filter((x) => x.n > 0).map((x) => `${x.label} ${U.fmt(x.n)}`).join(' · ') || 'Google Ads · Meta · LinkedIn Ads · Reddit Ads'} · paid campaigns starting ${tagOf(c)} and ${c.name} LinkedIn page posts`;
     if (impKnown.length) steps.push({ name: 'Impressions', src: impSrc, n: add(impKnown.map((x) => x.n)), parts: imp });
     else {
-      const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions') || D.has(p.parent, 'ad_impressions')) ? 'Pending · daily sync limit reached' : 'No ad platform has reported';
+      // Pending only when this campaign's ads reported before; ad platforms that report other campaigns but none of this
+      // one's ads (the Global launch ads on Dec 13, before their first impression) mean no ad has served yet.
+      const why = to < c.start ? `The campaign ${startWord(c)} on ${U.dshort(c.start)}` : PLATFORMS.some((p) => D.has(p.key, 'ad_impressions')) ? 'Pending · daily sync limit reached'
+        : PLATFORMS.some((p) => D.has(p.parent, 'ad_impressions')) ? `No ${c.name} ad has reported impressions yet` : 'No ad platform has reported';
       steps.push({ name: 'Impressions', src: impSrc, n: null, note: why, parts: imp });
     }
     steps[0].group = 'Ads';
@@ -381,7 +398,7 @@
     // landing: it is everything Rocket, Lovable, Anything.com and Global launch do not claim, untagged visits included, so its words differ.
     const latam = c.key === 'latam';
     const withCamp = latam ? 'a LATAM campaign or no UTM' : `a ${prefix} campaign`;
-    const campRule = latam ? 'campaigns not starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM' : `campaigns starting ${prefix}`;
+    const campRule = latam ? 'campaigns not starting from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM' : `campaigns starting ${prefix}`;
     const landingName = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : `go.think4ever.com ${landingLabel}`;
 
     // Ads: every paid platform's campaign rows (paidOf), in US dollars. A connected platform with no row = zero.
@@ -402,6 +419,8 @@
     const aFrom = from > ATTRIBUTION_FROM ? from : ATTRIBUTION_FROM, attrOk = aFrom <= to;
     const acc = attrOk ? D.accountsByUtm(aFrom, to) : null, ver = attrOk ? D.verifiedByUtm(aFrom, to) : null;
     const rAcc = acc && acc.filter((r) => isMine(r) && notTest(r)), rVer = ver && ver.filter((r) => isMine(r) && notTest(r));
+    // Builders: people whose first builder step (finished analysis, imported code, built screens, published) came with a campaign UTM.
+    const bld = attrOk ? D.activatedByUtm(aFrom, to) : null, rBld = bld && bld.filter((r) => isMine(r) && notTest(r));
     const accounts = people(rAcc), verified = people(rVer);
     const adAccounts = rAcc ? people(rAcc.filter(isAds)) : null, adVerified = rVer ? people(rVer.filter(isAds)) : null;
     const accPending = attrOk ? 'Waiting for the next PostHog sync' : `First-touch UTMs are recorded from ${U.dshort(ATTRIBUTION_FROM)}`;
@@ -428,12 +447,18 @@
     const cfg = latestSnap('ads_config'), cfgAds = latestSnap('ads_config_ads');
     const cfgOk = !!(cfg && !(cfg.rows && cfg.rows[0] && cfg.rows[0].available === false));
     const camps = cfgOk ? (cfg.rows || []).filter((x) => x.campaign && isMine(x)) : [];
-    const ads = cfgAds ? (cfgAds.rows || []).filter((a) => a.campaign && isMine(a)) : [];
+    // Old ads left out (2026-12-13, "quita ese anuncio del dash porque es uno viejo"): paused (ad or ad group) and
+    // rejected by Google, like the Global Arabic and Portugal ads that open a 404. They cannot serve and are not counted.
+    // Also paused ads that still open the old /start/{language} pages HubSpot replaced on Dec 11 (the Japan ad, /start/ja,
+    // 404 though Google approved it; asked 2026-12-13 "quita también el de japón").
+    const oldStartPage = (a) => { try { return /^\/start\/[a-z]{2}(-[a-z]{2,4})?\/?$/i.test(new URL(String((a.final_urls || [])[0] || '')).pathname); } catch (e) { return false; } };
+    const retiredAd = (a) => !(a.status === 'ENABLED' && a.ad_group_status === 'ENABLED') && (a.approval === 'DISAPPROVED' || oldStartPage(a));
+    const ads = cfgAds ? (cfgAds.rows || []).filter((a) => a.campaign && isMine(a) && !retiredAd(a)) : [];
     const budgetUsd = camps.filter((x) => x.status === 'ENABLED').reduce((s, x) => s + (Number(x.budget_usd) || 0), 0);
 
     // LATAM's funnel is Overview's own (A.campaignFunnel).
     const steps = A.campaignFunnel(c.key, from, to), K = A.funnelKit;
-    const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM)' : `paid campaigns starting ${prefix}`;
+    const whoPaid = latam ? 'LATAM paid campaigns (none starting from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM)' : `paid campaigns starting ${prefix}`;
     const whereLanding = latam ? 'go.think4ever.com without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : landingLabel;
     const lCount = latam && steps[2] && steps[2].n != null ? steps[2].n : lSessions;
     // LATAM's accounts are its funnel step 5 (Overview's rule, the Campaigns table and Goal per campaign): it also reads
@@ -471,6 +496,18 @@
             : `${sp ? `${U.money(sp)} spent, ` : ''}no account from ${pAds} in these dates${since}` });
     }), PLATFORMS.length > 3 ? 4 : 3);
 
+    // Cost per builder by ad platform (the ads plan, 2026-12-14): the platform's spend ÷ the people whose first builder
+    // step came from its ads. The plan scales a line under USD 150 per builder and stops it at USD 250 without one.
+    out.builderCosts = U.kpiRow(PLATFORMS.map((p) => {
+      const sp = prCost ? (prCost.rows.find((x) => x.key === p.key) || {}).spend : null;
+      const n = rBld ? people(rBld.filter((r) => channelOf(r) === p.channel)) : null;
+      const pAds = /ads$/i.test(p.short) ? p.short : `${p.short} ads`;
+      return U.kpi({ label: `Cost per builder · ${p.short}`, source: 'Ads · PostHog', value: n && sp != null ? U.money(P.cost(sp, n)) : '–',
+        compare: !attrOk ? accPending : !rBld ? 'Builders arrive with the next PostHog sync'
+          : n ? `${U.money(sp)} ÷ ${U.fmt(n)} ${n === 1 ? 'builder' : 'builders'} from ${pAds}`
+            : `${sp ? `${U.money(sp)} spent, ` : ''}no builder from ${pAds} in these dates` });
+    }), PLATFORMS.length > 3 ? 4 : 3);
+
     // The Overview funnel, same 7 steps, read for the campaign.
     if (steps[2]) steps[2].detail = K.originDetail(steps);
     const funnelNote = latam
@@ -483,22 +520,45 @@
     // Every channel of the campaign, paid and organic, side by side: what it cost, what it showed, the visits and the accounts.
     const group = (rows, keyOf, f) => { const m = new Map(); for (const r of rows || []) { const k = keyOf(r); m.set(k, (m.get(k) || 0) + (Number(f(r)) || 0)); } return m; };
     const cAcc = group(rAcc, channelOf, (r) => r.people), cVer = group(rVer, channelOf, (r) => r.people), cSess = group(rSess, channelOf, (r) => r.sessions);
+    const cBld = group(rBld, channelOf, (r) => r.people);
     const paidByChannel = new Map(pr.rows.map((r) => [r.channel, r]));
     const placement = (s) => (/^(ig|instagram)$/i.test(s) ? 'Instagram' : /^(fb|facebook)$/i.test(s) ? 'Facebook' : /^(an|audience[-_ ]network)$/i.test(s) ? 'Audience Network' : /^(th|threads)$/i.test(s) ? 'Threads' : /^(msg|messenger)$/i.test(s) ? 'Messenger' : 'other placements');
     const metaSplit = [...group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => placement(String(r.source).trim()), (r) => r.sessions)]
       .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${U.fmt(n)}`).join(' · ');
+    // Meta by placement (2026-12-14): impressions, clicks and spend from Meta (dim campaign_placement, lib/connectors.js
+    // metaPlacementRows) next to the GA4 sessions of the same placement, so the row shows where the ads ran.
+    // Before the first sync with those rows the row keeps the sessions split alone.
+    const PLACE_METRIC = { ad_impressions_campaign_placement: 'impressions', ad_clicks_campaign_placement: 'clicks', ad_spend_campaign_placement: 'spend' };
+    const places = new Map();
+    const placeAt = (k) => { if (!places.has(k)) places.set(k, { impressions: 0, clicks: 0, spend: 0, sessions: 0 }); return places.get(k); };
+    let placeReady = false;
+    for (const r of D.M()) {
+      if (r.source !== 'meta' || r.dim !== 'campaign_placement' || !PLACE_METRIC[r.metric]) continue;
+      placeReady = true;
+      if (r.date < from || r.date > to) continue;
+      const [camp, place = 'Unknown'] = String(r.dim_value || '').split('|');
+      if (camp === c.key) placeAt(place)[PLACE_METRIC[r.metric]] += Number(r.value) || 0;
+    }
+    for (const [k, n] of group(rSess.filter((r) => channelOf(r) === 'meta'), (r) => placement(String(r.source).trim()), (r) => r.sessions)) if (n > 0) placeAt(k).sessions += n;
+    const metaPlaces = [...places].filter(([, v]) => v.impressions || v.clicks || v.spend || v.sessions)
+      .sort((a, b) => b[1].impressions - a[1].impressions || b[1].sessions - a[1].sessions)
+      .map(([k, v]) => `${k}: ${U.fmt(v.impressions)} impressions, ${U.fmt(v.clicks)} clicks, ${U.money(v.spend)}, ${U.fmt(v.sessions)} sessions`).join(' · ');
     const chRows = CHANNELS.map((x) => {
       const p = x.paid ? paidByChannel.get(x.key) : null, org = x.key === 'linkedin' && posts && posts.posts ? posts : null;
+      const brand = x.key === 'meta_organic' ? brandOf(c, from, to) : null;
       const notes = [];
-      if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
+      if (x.key === 'meta' && placeReady && metaPlaces) notes.push(`by placement: ${metaPlaces}`);
+      else if (x.key === 'meta' && metaSplit) notes.push(`sessions: ${metaSplit}`);
+      if (x.key === 'x_ads') notes.push('spend, impressions and clicks need the X Ads API, not connected yet');
       if (p && p.pageViews != null) notes.push(`Meta counts ${U.fmt(p.pageViews)} landing page views`);
       if (org) notes.push(`${U.fmt(org.posts)} page ${org.posts === 1 ? 'post' : 'posts'} · impressions of the company page only`);
+      if (brand) notes.push(brand.posts != null ? `brand accounts: ${U.fmt(brand.posts)} posts, ${U.fmt(brand.likes)} likes, ${U.fmt(brand.comments)} comments${brand.views == null ? ' · views need instagram_manage_insights' : ''}` : `${brand.accounts} brand accounts: Meta's token cannot read their posts or views yet (missing ${brand.missing.join(', ') || 'permissions'})`);
       const name = !latam ? x.name : x.key === 'campaign_only' ? 'No UTM source (direct and untagged visits)' : x.key === 'other' ? 'Other sources (search, referrals, other links)' : x.name;
-      return { ...x, name, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : null, clicks: p ? p.clicks : org ? org.clicks : null,
-        sessions: cSess.get(x.key) || 0, time: timeOf(rSess.filter((r) => channelOf(r) === x.key)), accounts: cAcc.get(x.key) || 0, verified: rVer ? cVer.get(x.key) || 0 : null, show: !!(p && p.on) };
+      return { ...x, name, notes, spend: p ? p.spend : null, impressions: p ? p.impressions : org ? org.impressions : brand && brand.views != null ? brand.views : null, clicks: p ? p.clicks : org ? org.clicks : null,
+        sessions: cSess.get(x.key) || 0, time: timeOf(rSess.filter((r) => channelOf(r) === x.key)), accounts: cAcc.get(x.key) || 0, verified: rVer ? cVer.get(x.key) || 0 : null, builders: rBld ? cBld.get(x.key) || 0 : null, show: !!(p && p.on) };
     }).filter((r) => r.show || r.sessions || r.accounts || r.spend || r.impressions);
     const tot = (k) => (chRows.some((r) => r[k] != null) ? chRows.reduce((s, r) => s + (Number(r[k]) || 0), 0) : null);
-    const totalRow = { total: true, name: 'Total', type: '', notes: [], spend: tot('spend'), impressions: tot('impressions'), clicks: tot('clicks'), sessions: tot('sessions'), time: timeOf(rSess), accounts: tot('accounts'), verified: rVer ? tot('verified') : null };
+    const totalRow = { total: true, name: 'Total', type: '', notes: [], spend: tot('spend'), impressions: tot('impressions'), clicks: tot('clicks'), sessions: tot('sessions'), time: timeOf(rSess), accounts: tot('accounts'), verified: rVer ? tot('verified') : null, builders: rBld ? tot('builders') : null };
     const money = (v) => (v == null ? '–' : U.money(v)), num = (v) => (v == null ? '–' : U.fmt(v));
     out.channels = U.card({ title: `${c.name} by channel · paid and organic`, sub: `Ad platforms (spend, impressions, clicks), GA4 sessions on any page and PostHog accounts with ${withCamp} · ${win}`, right: U.srcPill('ga4', 'sessions'),
       body: !chRows.length ? U.empty(`No ${c.name} traffic or accounts in these dates`, U.esc(startNote)) : U.table([
@@ -513,8 +573,10 @@
         { t: 'Cost per session', num: 1, f: (r) => (r.spend && r.sessions && utmSnap ? U.money(P.cost(r.spend, r.sessions)) : '–') },
         { t: 'Cost per account', num: 1, f: (r) => (r.spend && r.accounts ? U.money(P.cost(r.spend, r.accounts)) : '–') },
         { t: 'Verified', num: 1, f: (r) => num(r.verified) },
+        { t: 'Builders', num: 1, f: (r) => num(r.builders) },
+        { t: 'Cost per builder', num: 1, f: (r) => (r.spend && r.builders ? U.money(P.cost(r.spend, r.builders)) : '–') },
       ], chRows.concat([totalRow]), (r) => (r.total ? 'row-total' : ''))
-        + (latam ? `<p class="card-note">Paid rows come from each ad platform (LATAM = every campaign not starting from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a LATAM campaign or no UTM on any page, by the UTM source and medium of the visit; accounts are PostHog people whose first-touch campaign is not Rocket, Lovable, Anything.com or Global launch, no UTM included. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. No UTM source = direct visits and links without UTMs. Other sources = organic search, referrals and links with a source that is not a channel above.</p>` : '')
+        + (latam ? `<p class="card-note">Paid rows come from each ad platform (LATAM = every campaign not starting from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a LATAM campaign or no UTM on any page, by the UTM source and medium of the visit; accounts are PostHog people whose first-touch campaign is not Rocket, Lovable, Anything.com or Global launch, no UTM included. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. No UTM source = direct visits and links without UTMs. Other sources = organic search, referrals and links with a source that is not a channel above.</p>` : '')
         + (latam ? '' : `<p class="card-note">Paid rows come from each ad platform (campaigns starting ${prefix}, US dollars converted at sync, Meta clicks = link clicks). Sessions are GA4 sessions with a ${prefix} campaign on any page, by the UTM source and medium of the visit; accounts are PostHog people with a first-touch campaign starting ${prefix}. LinkedIn reports impressions only for the company page: a share of the link on a personal profile counts its visits and accounts here but has no impression count. Campaign only = utm_campaign=${prefix} with no source or medium: the landing's Continue with Google button, which fixes that campaign, and older links. Those sign-ups count as ${U.esc(c.name)} whatever the visit's origin.</p>`) });
 
     // Campaigns as configured in Google Ads.
@@ -533,33 +595,42 @@
       body: !cfg ? U.empty('No Google Ads configuration yet', 'It is read at every Google Ads sync.') : !cfgOk ? U.empty('Configuration not available', 'The last Google Ads sync could not read it.') : !camps.length ? U.empty(`No ${c.name} campaign in Google Ads`, latam ? 'A LATAM campaign shows here after the next Google Ads sync.' : `A campaign whose name starts with ${prefix} shows here after the next Google Ads sync.`) : U.table([
         { t: 'Campaign', f: (x) => `<code>${U.esc(x.campaign)}</code>` },
         { t: 'Status', f: statusPill },
-        { t: 'Dates', f: (x) => `${U.esc(x.start || '–')} → ${U.esc(x.end || 'no end')}` },
+        { t: 'Dates', tz: U.tzFor(['google_ads']), f: (x) => `${U.esc(x.start || '–')} → ${U.esc(x.end || 'no end')}` },
         { t: 'Daily budget', num: 1, f: (x) => (x.budget == null ? '–' : `${U.esc(x.currency || '')} ${U.fmt(x.budget)}${x.budget_usd != null ? ` · ${U.money(x.budget_usd)}` : ''}`) },
         { t: 'Bidding', f: (x) => words(x.bidding) },
         { t: 'Countries', f: (x) => (x.countries && x.countries.length ? U.esc(x.countries.join(', ')) : '<b>All countries</b>') + (x.excluded_countries && x.excluded_countries.length ? ` · excluded ${U.esc(x.excluded_countries.join(', '))}` : '') },
         { t: 'Languages', f: (x) => U.esc((x.languages || []).join(', ') || 'All') },
         { t: 'Live ads', num: 1, f: (x) => `${U.fmt(adsOf(x).filter(live).length)} of ${U.fmt(adsOf(x).length)}` },
-        ...(latam ? [] : [{ t: `Live ads naming ${c.name}`, num: 1, f: (x) => U.fmt(adsOf(x).filter((a) => live(a) && namesBrand(a)).length) }]),
+        // Live and approved (2026-12-13): the ads that can serve once the campaign is eligible. 0 = the campaign shows nothing.
+        { t: 'Live and approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => live(a) && /^APPROVED/.test(a.approval || '')).length; return n ? U.fmt(n) : U.pill('danger', '0'); } },
+        // The brand check fits a competitor campaign (Rocket, Anything); Global ads do not need to say "Global".
+        ...(latam || c.key === 'global' ? [] : [{ t: `Live ads naming ${c.name}`, num: 1, f: (x) => U.fmt(adsOf(x).filter((a) => live(a) && namesBrand(a)).length) }]),
         { t: 'Not approved', num: 1, f: (x) => { const n = adsOf(x).filter((a) => a.approval && a.approval !== 'APPROVED').length; return n ? U.pill('warning', String(n)) : '0'; } },
-      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Budgets in US dollars at the conversion used for spend.</p>' });
+      ], camps) + '<p class="card-note">As configured in Google Ads, read without changing anything. No country means the campaign shows in every country. Live = ad and ad group enabled; it serves while the campaign is eligible. Live and approved = live and approved by Google (approved or approved limited); with 0 the campaign shows no ad. Not approved counts every ad, live or paused. Paused ads that Google rejected or that open an old /start/{language} page are old ads and are left out. Budgets in US dollars at the conversion used for spend.</p>' });
 
-    // Each ad with its sessions and accounts (utm_content of its final URL).
-    const contentOf = (a) => { const m = String((a.final_urls || [])[0] || '').match(/[?&]utm_content=([^&#]+)/); return m ? decodeURIComponent(m[1]) : null; };
-    const sessByContent = group(rSess.filter((r) => P.platform(r.source, r.medium) === 'google_ads'), (r) => r.content, (r) => r.sessions);
-    const accByContent = group((rAcc || []).filter(isGoogleAds), (r) => r.content, (r) => r.people);
-    const adRows = ads.map((a) => { const content = contentOf(a); return { ...a, content, isLive: live(a), brandWords: namesBrand(a), sessions: content ? sessByContent.get(content) || 0 : null, accounts: content && rAcc ? accByContent.get(content) || 0 : null }; })
+    // Each ad with its sessions and accounts, by the utm_campaign and utm_content of the URL it opens (final URL + the nearest
+    // final URL suffix: ad, ad group, campaign, account), so campaigns that share a utm_content (search_01) stay apart.
+    const acct = ((latestSnap('ads_config_account') || {}).rows || [])[0] || {}, campOf = new Map(((cfg && cfg.rows) || []).map((x) => [x.campaign_id, x]));
+    const adUtm = (a) => { const s = a.final_url_suffix || a.ad_group_final_url_suffix || (campOf.get(a.campaign_id) || {}).final_url_suffix || acct.final_url_suffix || '', f = String((a.final_urls || [])[0] || ''); let u = null; try { u = new URL(f + (s ? (f.includes('?') ? '&' : '?') + s : '')); } catch (e) { u = null; } return { campaign: (u && u.searchParams.get('utm_campaign')) || a.campaign, content: (u && u.searchParams.get('utm_content')) || null }; };
+    const adKey = (campaign, content) => `${String(campaign || '').trim().toLowerCase()}|${!content || /^\(not set\)$/i.test(String(content).trim()) ? '' : String(content).trim()}`;
+    const sessByAd = group(rSess.filter((r) => P.platform(r.source, r.medium) === 'google_ads'), (r) => adKey(r.campaign, r.content), (r) => r.sessions);
+    const accByAd = group((rAcc || []).filter(isGoogleAds), (r) => adKey(r.campaign, r.content), (r) => r.people);
+    // An ad with no utm_content: only a live one gets its campaign's visits and accounts that came with no utm_content.
+    const adRows = ads.map((a) => { const u = adUtm(a), isLive = live(a), k = adKey(u.campaign, u.content), counted = !!u.content || isLive; return { ...a, content: u.content, isLive, brandWords: namesBrand(a), sessions: counted ? sessByAd.get(k) || 0 : null, accounts: counted && rAcc ? accByAd.get(k) || 0 : null }; })
       .sort((x, y) => (y.isLive - x.isLive) || ((y.sessions || 0) - (x.sessions || 0)) || String(x.ad_group).localeCompare(String(y.ad_group)));
     const state = (a) => (a.isLive ? U.pill('success', 'Live') : a.ad_group_status !== 'ENABLED' ? U.pill('neutral', 'Group paused') : U.pill('neutral', 'Ad paused'));
-    out.ads = U.card({ title: 'Ads · Google Search', sub: ads.length ? `${U.fmt(adRows.filter((a) => a.isLive).length)} live of ${U.fmt(ads.length)} · sessions (GA4) and accounts (PostHog) by the ad's utm_content · ${win}` : '', right: U.srcPill('google_ads', 'configuration'),
-      body: !ads.length ? U.empty(`No ${c.name} ads in Google Ads`, cfg ? '' : 'The configuration is read at every Google Ads sync.') : U.table([
+    // Paused ads do not serve: the table shows the live ones and keeps the paused ones folded below (2026-12-14).
+    const liveRows = adRows.filter((a) => a.isLive), pausedRows = adRows.filter((a) => !a.isLive);
+    out.ads = U.card({ title: 'Ads · Google Search', sub: ads.length ? `${U.fmt(adRows.filter((a) => a.isLive).length)} live of ${U.fmt(ads.length)} · sessions (GA4) and accounts (PostHog) by the ad's utm_campaign and utm_content · ${win}` : '', right: U.srcPill('google_ads', 'configuration'),
+      body: !ads.length ? U.empty(`No ${c.name} ads in Google Ads`, cfg ? '' : 'The configuration is read at every Google Ads sync.') : ((cols) => (liveRows.length ? U.table(cols, liveRows) : U.empty(`No live ${c.name} ads`, 'Every ad of the campaign is paused.')) + (pausedRows.length ? `<details class="more"><summary><i class="fa-solid fa-chevron-right"></i> ${U.fmt(pausedRows.length)} paused ${pausedRows.length === 1 ? 'ad' : 'ads'} (not serving)</summary>${U.table(cols, pausedRows)}</details>` : ''))([
         { t: 'Ad group', f: (a) => U.esc(a.ad_group || '–') },
-        { t: 'Ad (utm_content)', f: (a) => (a.content ? `<code>${U.esc(a.content)}</code>` : '<span class="text-muted">No utm_content</span>') },
+        { t: 'Ad (utm_content)', f: (a) => (a.content ? `<code>${U.esc(a.content)}</code>` : a.isLive ? U.pill('warning', 'No utm_content') : '<span class="text-muted">No utm_content</span>') },
         { t: 'State', f: state },
-        ...(latam ? [] : [{ t: `Names ${c.name}`, f: (a) => (a.brandWords ? U.pill('warning', 'Yes') : '<span class="text-muted">No</span>') }]),
+        ...(latam || c.key === 'global' ? [] : [{ t: `Names ${c.name}`, f: (a) => (a.brandWords ? U.pill('warning', 'Yes') : '<span class="text-muted">No</span>') }]),
         { t: 'Review', f: (a) => words(a.approval) },
         { t: 'Sessions', num: 1, f: (a) => (a.sessions == null || !utmSnap ? '–' : U.fmt(a.sessions)) },
         { t: 'Accounts', num: 1, f: (a) => (a.accounts == null ? '–' : U.fmt(a.accounts)) },
-      ], adRows) + (latam ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
+      ]) + (adRows.some((a) => a.isLive && !a.content) ? '<p class="card-note">No utm_content = the URL the ad opens has utm_campaign but no utm_content, so its visits and accounts can only be told apart by campaign: a live ad without it shows its campaign\'s visits and accounts that came with no utm_content. Add utm_content to the ad\'s final URL in Google Ads to count each ad on its own.</p>' : '') + (latam || c.key === 'global' ? '' : `<p class="card-note">Names ${U.esc(c.name)} = a headline or description mentions ${U.esc(c.product || c.name)}. Google's approval does not replace the legal check for those ads.</p>`) });
 
     // LinkedIn Ads of the campaign: every <campaign> LinkedIn Ads campaign in the dates, with the post it boosts
     // (lib/connectors.js <key>_boosts joined with the 'linkedin' posts snapshot). A boost made from the page is a campaign
@@ -588,7 +659,7 @@
         { t: 'CPC', num: 1, f: (r) => U.money(P.cost(r.spend, r.clicks)) },
         { t: 'Sessions (post link)', num: 1, f: (r) => (r.sessions == null || !utmSnap ? '–' : U.fmt(r.sessions)) },
         { t: 'Accounts (post link)', num: 1, f: (r) => (r.accounts == null ? '–' : U.fmt(r.accounts)) },
-      ], liRows) + (latam ? '<p class="card-note">LinkedIn Ads campaigns read as LATAM: every campaign of the account that is not Rocket, Lovable, Anything.com or Global launch (no from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM name, no boost of their posts). Clicks = clicks to the landing. A boost keeps the post\'s own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>' : `<p class="card-note">LinkedIn Ads campaigns read as ${U.esc(c.name)}: a name starting with ${prefix}, or a boost of a ${U.esc(c.name)} post of the page (its link carries a ${prefix} campaign or opens ${landingLabel}). Clicks = clicks to the landing. A boost keeps the post's own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>`) });
+      ], liRows) + (latam ? '<p class="card-note">LinkedIn Ads campaigns read as LATAM: every campaign of the account that is not Rocket, Lovable, Anything.com or Global launch (no from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM name, no boost of their posts). Clicks = clicks to the landing. A boost keeps the post\'s own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>' : `<p class="card-note">LinkedIn Ads campaigns read as ${U.esc(c.name)}: a name starting with ${prefix}, or a boost of a ${U.esc(c.name)} post of the page (its link carries a ${prefix} campaign or opens ${landingLabel}). Clicks = clicks to the landing. A boost keeps the post's own link, so Sessions and Accounts are those of the post link, organic and paid together.</p>`) });
 
     // The landing, whatever the origin of the visit.
     const lGroups = D.group(lRows, (r) => [r.source, r.medium, r.campaign].join('\u0001'), ['sessions', 'engaged_sessions', 'key_events'])
@@ -621,16 +692,49 @@
     // From the first day any paid campaign reported (Meta ran before the Rocket Google Search campaign), at the latest the start.
     const firstPaid = D.M().filter((r) => platSrcs.has(r.source) && r.metric === 'ad_spend' && r.date).reduce((m, r) => (r.date < m ? r.date : m), c.start);
     const days = to < firstPaid ? [] : U.days(from > firstPaid ? from : firstPaid, to).reverse();
+    // Builders per day: first builder step on that day, first-touch UTM from the campaign's ads.
+    const dBld = {}, bldOk = D.covered('posthog', 'activated_utm_coverage', from, to);
+    for (const r of D.M()) {
+      if (r.source !== 'posthog' || r.metric !== 'ph_activated_utm' || r.dim !== 'utm' || r.date < from || r.date > to) continue;
+      const [source, medium, campaign] = String(r.dim_value || '').split('|');
+      if (isAds({ source, medium, campaign })) dBld[r.date] = (dBld[r.date] || 0) + (Number(r.value) || 0);
+    }
+    // Cost per builder by week (the ads plan, 2026-12-14), Monday to Sunday, every paid campaign of the campaign added up.
+    const monday = (d) => { const t = new Date(`${d}T00:00:00Z`); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+    const weeks = new Map();
+    for (const d of days) {
+      const w = weeks.get(monday(d)) || { week: monday(d), first: d, last: d, spend: 0, accounts: 0, builders: 0 };
+      w.spend += dSpend[d] || 0; w.accounts += dAcc[d] || 0; w.builders += dBld[d] || 0;
+      if (d < w.first) w.first = d;
+      if (d > w.last) w.last = d;
+      weeks.set(w.week, w);
+    }
+    const wRows = [...weeks.values()].sort((a, b) => (a.week < b.week ? 1 : -1));
+    const perBuilder = (w) => (w.builders ? w.spend / w.builders : null);
+    const rule = (w) => (!w.spend ? '<span class="text-muted">No spend</span>'
+      : !w.builders ? (w.spend >= 250 ? U.pill('danger', 'USD 250, no builder') : '<span class="text-muted">No builder yet</span>')
+        : perBuilder(w) < 150 ? U.pill('success', 'Under USD 150') : perBuilder(w) <= 250 ? U.pill('warning', 'USD 150 to 250') : U.pill('danger', 'Over USD 250'));
+    out.weekly = U.card({ title: `Cost per builder by week · paid ${c.name} ads`, sub: `Monday to Sunday · ${win}`, right: U.srcPill('posthog', 'builders'),
+      body: !wRows.length ? U.empty('No campaign weeks in this range', U.esc(startNote)) : !bldOk ? U.awaiting('posthog') : U.table([
+        { t: 'Week', f: (w) => U.esc(`${U.dshort(w.first)} to ${U.dshort(w.last)}`) },
+        { t: 'Spend', num: 1, f: (w) => U.money(w.spend) },
+        { t: 'Accounts', num: 1, f: (w) => (rAcc ? U.fmt(w.accounts) : '–') },
+        { t: 'Builders', num: 1, f: (w) => U.fmt(w.builders) },
+        { t: 'Builders per 100 accounts', num: 1, f: (w) => (w.accounts && rAcc ? (w.builders / w.accounts * 100).toFixed(1) : '–') },
+        { t: 'Cost per builder', num: 1, f: (w) => (w.builders ? U.money(P.cost(w.spend, w.builders)) : '–') },
+        { t: 'Plan rule', f: rule },
+      ], wRows) + `<p class="card-note">Builders = people whose first builder step (finished analysis, imported code, built screens or published an app) fell in the week and whose first-touch UTM is a paid ${U.esc(c.name)} ad: the same steps as the BuilderActivated event sent to Meta, internal excluded. Spend = every paid ${U.esc(c.name)} campaign. Plan rule (ads plan of Dec 14): a line that spends USD 250 without a builder stops; under USD 150 per builder for two weeks it grows 30%; between USD 150 and 250 it holds. A builder can come days after the account, so the latest week reads low.</p>` });
     // GA4 and PostHog take hours to process a day, so today's sessions and accounts read low until the next day's sync.
     const todayNote = days.includes(U.today()) ? `<p class="card-note">Today's numbers (${U.esc(U.today())}) are not final: landing sessions and accounts show tomorrow, after the morning sync, because GA4 and PostHog take several hours to process a day. Google Ads also reports with a few hours of delay.</p>` : '';
     out.daily = U.details(`Paid ${c.name} ads by day`, `${U.fmt(days.length)} ${days.length === 1 ? 'day' : 'days'}`, days.length ? todayNote + U.table([
-      { t: 'Date', f: (d) => U.esc(d) },
+      { t: 'Date', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (d) => U.esc(d) },
       { t: 'Impressions', num: 1, f: (d) => U.fmt(dImpr[d] || 0) },
       { t: 'Clicks', num: 1, f: (d) => U.fmt(dClicks[d] || 0) },
       { t: 'Spend', num: 1, f: (d) => U.money(dSpend[d] || 0) },
       { t: 'Landing sessions', num: 1, f: (d) => (adSessions == null ? '–' : U.fmt(dSess[d] || 0)) },
       { t: 'Accounts', num: 1, f: (d) => (rAcc ? U.fmt(dAcc[d] || 0) : '–') },
       { t: 'Cost per account', num: 1, f: (d) => (dAcc[d] ? U.money(P.cost(dSpend[d] || 0, dAcc[d])) : '–') },
+      { t: 'Builders', num: 1, f: (d) => (bldOk ? U.fmt(dBld[d] || 0) : '–') },
     ], days) : U.empty('No campaign days in this range', U.esc(startNote)));
 
     out.win = win;
@@ -643,7 +747,7 @@
   // this card only.
   const piecesKey = (c) => `t4e-growth-${c.key}-pieces-campaign`;
   const pieces = (c) => `<section class="section">${A.piecesCard({ from: A.S.from, to: A.S.to, keep: (r) => A.channels.isCampaign(c.key, r.campaign),
-    scope: c.key === 'latam' ? 'LATAM UTMs only (not from-rocket, from-lovable, ready-, from-anything or launch_ outside LATAM)' : `${c.name} UTMs only (campaign ${tagOf(c)}…)`,
+    scope: c.key === 'latam' ? 'LATAM UTMs only (not from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM)' : `${c.name} UTMs only (campaign ${tagOf(c)}…)`,
     note: c.key === 'latam' ? 'Only LATAM UTMs: every campaign that is not Rocket, Lovable, Anything.com or Global launch.' : `Only ${c.name} UTMs: campaigns starting with ${tagOf(c)}, the ${c.name} channel.`, filter: { key: piecesKey(c), all: `All ${c.name} campaigns` }, expected: c.pieces || [] })}</section>`;
 
   // Before the start day the tab says when it fills in, above whatever the sources already hold.
@@ -662,6 +766,7 @@
         ? `${k.win} · LATAM = every campaign and visit that is not Rocket, Lovable, Anything.com or Global launch: their campaigns, landings and accounts are read in their own tabs.`
         : `${k.win} · ${A.ui.esc(c.name)} = campaigns starting with ${A.ui.esc(tagOf(c))}, read apart from LATAM: their spend never counts in LATAM spend or cost per account.${A.ui.esc(k.startNote)}`, k.kpis)
       + A.ui.section('Cost per account by ad platform', `${k.win} · each platform's spend ÷ the accounts whose first-touch UTM is its ads · an upper bound: sign-ups that lost the UTM are not counted`, k.costs)
+      + A.ui.section('Cost per builder', `${k.win} · each platform's spend ÷ the people whose first builder step came from its ads, and every paid ${A.ui.esc(c.name)} ad by week against the plan's rule`, k.builderCosts + k.weekly)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, the same as Overview, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + A.ui.section('Details', `Day by day, every paid ${A.ui.esc(c.name)} campaign (Google Ads, Meta, LinkedIn Ads)`, `<div class="detail-group">${k.daily}</div>`),
     acquisition: (c, k) => soon(c)
@@ -672,7 +777,7 @@
     conversion: (c, k) => soon(c)
       + A.ui.section('Funnel', `${k.win} · seven steps from impression to project, for the ${A.ui.esc(c.name)} landing`, k.funnel)
       + (A.landingCards ? A.ui.section('Sign-up attempts', `Whether each origin of ${A.ui.esc(c.name)} visits tries to sign up (GA4, the dates picked)`, A.landingCards.attempts(c.key)) : ''),
-    social: (c) => soon(c) + pieces(c) + (A.postsCard ? A.postsCard(c.key) : ''),
+    social: (c) => soon(c) + pieces(c) + (A.socialAccounts ? A.socialAccounts(c.key) : '') + (A.postsCard ? A.postsCard(c.key) : ''),
     landing: (c, k) => soon(c)
       + A.ui.section(`${c.name} landing`, `${k.win} · go.think4ever.com ${c.key === 'latam' ? 'without /rocket, /lovable, /ready, /anything and the /start pages outside LATAM' : A.ui.esc(c.landingLabel)}, every visit whatever its origin`, k.landing)
       + (A.landingScope ? A.landingScope(c.key) : ''),

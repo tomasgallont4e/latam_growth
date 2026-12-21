@@ -9,16 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-// Arrays and objects built inside the vm context carry that context's prototypes, which assert.deepEqual (strict) tells
-// apart: compare them as plain data.
-const plain = (v) => JSON.parse(JSON.stringify(v));
-const deepEqual = (a, b, msg) => assert.deepEqual(plain(a), plain(b), msg);
-// The Rocket campaign's tabs (views/campaign.js, since 2026-12-08), read together as the old Rocket tab (views/rocket.js) was.
-const rocketTabs = (A) => { A.S.campaign = 'rocket'; return ['executive', 'acquisition', 'conversion', 'social', 'landing'].map((s) => A.views[`campaign-${s}`].render()).join(''); };
-
 const FROM = '2026-12-01', TO = '2026-12-07', DAY = '2026-12-05', LAUNCH = '2026-10-01';
 const FILES = ['paid.js', 'clickSplit.js', 'channels.js', 'measurement.js', 'ui.js', 'charts.js', 'funnels.js', 'aggregate.js', 'assistant.js', 'regions.js',
-  'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/acquisition.js', 'views/campaign.js', 'app.js'];
+  'views/social.js', 'views/landing.js', 'views/overview.js', 'views/executive.js', 'views/conversion.js', 'views/form.js', 'views/acquisition.js', 'views/rocket.js', 'app.js'];
 
 function dashboard() {
   const elements = new Map();
@@ -41,7 +34,6 @@ const visit = (landing_page, source, medium, campaign, content, sessions) => ({ 
 // Dec 1–7 in small: the Rocket report (it has the entry page) counts 6 more Rocket sessions than the go-host report for
 // the same UTM, and the country report counts 7 more sessions than the go-host report.
 function fixture(A) {
-  A.S.overviewCampaign = 'latam'; // these tests read the LATAM funnel of the Overview (its Campaign picker, 2026-12-08)
   A.S.data.metrics = [geo('India', 1300), geo('Colombia', 92)];
   A.S.data.snapshots = [
     { source: 'ga4', key: 'utm_attribution', from: LAUNCH, to: TO, rows: [
@@ -58,7 +50,7 @@ function fixture(A) {
     ] },
   ];
 }
-const step3 = (A, country = 'all') => A.funnelKit.steps(FROM, TO, country, 'latam').find((s) => s.name === 'Landing sessions');
+const step3 = (A, country = 'all') => A.funnelKit.steps(FROM, TO, country).find((s) => s.name === 'Landing sessions');
 
 test('step 3 counts the go-host UTM rows, so the origin list under it adds up to the step', () => {
   const A = dashboard();

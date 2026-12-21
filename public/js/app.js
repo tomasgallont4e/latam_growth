@@ -464,6 +464,8 @@
   };
   D.accountsByUtm = byUtmKey('ph_accounts_utm', 'account_utm_coverage');
   D.verifiedByUtm = byUtmKey('ph_builders_utm', 'builders_utm_coverage');
+  // Builders: first builder step per person (ph_activated_utm, the BuilderActivated steps sent to Meta), by first-touch UTM.
+  D.activatedByUtm = byUtmKey('ph_activated_utm', 'activated_utm_coverage');
   // Non-Internal people by first-touch channel: accounts (ph_accounts_origin, the Overview split) or verified
   // (ph_builders_origin). Null until covered.
   const byOrigin = (metric, coverage) => (from = S.from, to = S.to) => {
@@ -607,6 +609,7 @@
 
   // ---------- load and period
   A.load = async () => {
+    S.loadedAt = Date.now();
     try { S.data = await A.api('api/data'); A.render(); }
     catch (e) {
       if (e.message !== 'code') document.getElementById('view').innerHTML = `<section class="card">${U.empty('Could not load the data', `${U.esc(e.message)}. Reload the page; if it persists, check the app logs.`, 'triangle-exclamation')}</section>`;
@@ -780,6 +783,12 @@
     A.setGrain(A.store('t4e-growth-grain-v2') || 'week');
     A.render();
     A.load();
+    // The page reads api/data once when it opens, so a tab left open (a phone keeps one for hours) kept showing that
+    // moment (2026-12-14: Google Ads read "No Google Ads configuration yet" long after the sync that had emptied it for a
+    // few seconds). Coming back to the tab 10 minutes or more after the last load reads the data again.
+    const refresh = () => { if (document.visibilityState === 'visible' && S.loadedAt && Date.now() - S.loadedAt >= 10 * 60 * 1000) A.load(); };
+    if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', refresh);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pageshow', (e) => { if (e && e.persisted) refresh(); });
     // The role decides which controls show; the server enforces the same rule on every write.
     A.api('api/me').then((me) => {
       S.me = me;
