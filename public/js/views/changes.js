@@ -8,9 +8,9 @@
    has it. */
 (function (A) {
   const CV = { platform: 'all', q: '', limit: 200, key: '', status: 'idle', data: null, error: '', editing: '', saving: '' };
-  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads' };
-  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning' };
-  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads'];
+  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads' };
+  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning', tiktok_ads: 'neutral' };
+  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads', 'tiktok_ads'];
   // Google Ads sends only the changed fields, so a campaign, budget or keyword change has an id as its object: show the
   // campaign or ad group name the change belongs to instead.
   const objName = (r) => {
@@ -89,9 +89,9 @@
     const src = (k) => (A.S.data.sources || []).find((s) => s.key === k) || {};
     const line = (k) => {
       const s = src(k), c = s.change_log, name = NAME[k];
-      if (k === 'linkedin_ads' || k === 'reddit_ads') {
+      if (k === 'linkedin_ads' || k === 'reddit_ads' || k === 'tiktok_ads') {
         const how = 'compared on each sync with the previous one (status, dates, budget, bid, objective, countries, audience, ads and their links). No person: the platform does not report one. The time is the sync that found the change.';
-        if (!c) return `<li><b>${name}</b>: ${how} Starts on the next sync.</li>`;
+        if (!c) return `<li><b>${name}</b>: ${how} ${k === 'tiktok_ads' && !s.auto ? 'Not connected yet.' : 'Starts on the next sync.'}</li>`;
         if (!c.available) return `<li><b>${name}</b>: ${how} ${esc(c.reason || '')}</li>`;
         return `<li><b>${name}</b>: ${how} Last sync ${U.bogota(s.last_sync)} Bogota: ${U.fmt(c.read)} change(s).</li>`;
       }

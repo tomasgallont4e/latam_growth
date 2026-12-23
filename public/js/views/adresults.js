@@ -5,9 +5,9 @@
    tags are one row: the site cannot tell them apart. */
 (function (A) {
   const XV = { key: '', status: 'idle', data: null, error: '', platform: 'all', show: 'all', q: '', limit: 100 };
-  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads' };
-  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning' };
-  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads'];
+  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads' };
+  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning', tiktok_ads: 'neutral' };
+  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads', 'tiktok_ads'];
   const SHOW = [['all', 'All ads'], ['joined', 'With visits and accounts'], ['none', 'Without a tag to join']];
   const SITE = [['sessions', 'Sessions', 'Landing sessions in GA4 with this utm_campaign and utm_content.'],
     ['signups', 'Sign-ups', 'People who started a sign-up (PostHog), by their first-touch tags.'],
@@ -96,7 +96,7 @@
     const intro = U.card({ title: 'How an ad meets its visits and accounts', sub: 'Spend from each ad platform, results from GA4 and PostHog, for the Dates filter', body: `<div class="change-block"><ul class="change-coverage">
       <li>Each ad joins its landing sessions and people through the <b>utm_campaign</b> and <b>utm_content</b> its link sends. People count by their first-touch tags, on the day of each step.</li>
       <li>Ads whose links send the same tags (one ad name in several ad sets) are one row: their spend is listed per ad, their visits and accounts together.</li>
-      <li>Without a utm_content in the link, Meta and Reddit ads are read by their own name (their links use the ad name). Google Ads and LinkedIn Ads ads without one have no join.</li>
+      <li>Without a utm_content in the link, Meta, Reddit and TikTok ads are read by their own name (their links use the ad name). Google Ads and LinkedIn Ads ads without one have no join.</li>
       <li>PostHog days are UTC days (7 pm Bogota). The facts per ad start with the first sync after 16 Dec 2026, and the next full load reads each platform's whole history.</li></ul></div>` });
     const filters = `<form class="form-row" onsubmit="return false">
       <label class="field" for="adr-platform"><span>Platform</span><select id="adr-platform" style="width:160px">${[['all', 'All'], ...PLATFORMS.map((p) => [p, NAME[p]])].map(([v, t]) => `<option value="${v}"${XV.platform === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>

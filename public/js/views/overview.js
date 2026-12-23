@@ -17,6 +17,8 @@
     // impressions (reddit_ads or a campaign's reddit_ads_rocket…), step 1 holds none for Reddit, so its visits are kept
     // apart from the step % (impBase). Once it has, they count like any network (or as past ads in channelRows).
     { label: 'Reddit', match: (r) => /reddit/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'reddit_ads' },
+    // TikTok ads (2026-12-21, launch_tiktok_glb_202612): tiktok / paid_social, kept apart from the step % until its connector loads, like Reddit.
+    { label: 'TikTok', match: (r) => /tiktok/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'tiktok_ads' },
     // X ads (2026-12-14): x or twitter with a paid medium. No X Ads connector yet, so kept apart from the step % like Reddit was.
     { label: 'X', match: (r) => /^(x|twitter|t\.co|x\.com|twitter\.com)$/.test(lower(r.source)) && A.paid.paidMedium(r.medium), impBase: 'x_ads' },
   ];
@@ -307,11 +309,11 @@
     const reported = (src, metric, f) => D.M().some((r) => r.source === src && r.metric === metric && r.date >= from && r.date <= to && (!f || f(r)));
     const pendingNote = () => 'Pending · daily sync limit reached';
     // LinkedIn Ads (sponsored and boosted posts), source linkedin_ads: the Advertising API sync or the CSV import.
-    const impNets = ['meta', 'google_ads', 'linkedin_ads', 'reddit_ads', ...(all ? campSources : [])].filter((k) => D.has(k, impMetric));
+    const impNets = ['meta', 'google_ads', 'linkedin_ads', 'reddit_ads', 'tiktok_ads', ...(all ? campSources : [])].filter((k) => D.has(k, impMetric));
     const liOn = all && D.has('linkedin', 'post_impressions');
     const liImp = liOn ? D.sum('linkedin', 'post_impressions', null, from, to) : null;
-    const redditImp = impNets.some((k) => /^reddit_ads/.test(k));
-    const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}${redditImp ? 'Reddit Ads · ' : ''}LinkedIn page` : `Meta Ads · Google Ads${redditImp ? ' · Reddit Ads' : ''}`;
+    const redditImp = impNets.some((k) => /^reddit_ads/.test(k)), tiktokImp = impNets.some((k) => /^tiktok_ads/.test(k));
+    const impSrc = all ? `Meta Ads · Google Ads · ${impNets.includes('linkedin_ads') ? 'LinkedIn Ads · ' : ''}${redditImp ? 'Reddit Ads · ' : ''}${tiktokImp ? 'TikTok Ads · ' : ''}LinkedIn page` : `Meta Ads · Google Ads${redditImp ? ' · Reddit Ads' : ''}${tiktokImp ? ' · TikTok Ads' : ''}`;
     const impReported = impNets.some((k) => reported(k, impMetric, all ? null : inCountry)) || (liOn && reported('linkedin', 'post_impressions'));
     if ((impNets.length || liOn) && impReported) steps.push({ name: 'Impressions', src: impSrc, n: add([...impNets.map((k) => D.sum(k, impMetric, all ? null : inCountry, from, to)), liImp]) });
     else if (impNets.length || liOn) steps.push({ name: 'Impressions', src: impSrc, n: null, note: pendingNote([...impNets.map((k) => [k, impMetric]), ...(liOn ? [['linkedin', 'post_impressions']] : [])]) });
@@ -322,7 +324,7 @@
     // 2. Clicks to the landing (decided 2026-11-25): GA4 go.think4ever.com sessions whose UTM belongs to a campaign
     // network, test UTMs left out. Platform clicks stay in the channel table only: Meta reports about 5 outbound
     // clicks per session. Never split by country.
-    const visitsSrc = `GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit${all ? (latamOnly ? ' · without the campaign landings' : ' · every campaign landing') : ''}`;
+    const visitsSrc = `GA4 · go.think4ever.com sessions with the UTM of Meta Ads · Google Ads · LinkedIn · Reddit · TikTok${all ? (latamOnly ? ' · without the campaign landings' : ' · every campaign landing') : ''}`;
     const utmAll = all ? landingUtmRows(from, to, scope) : null;
     const utm = utmAll ? utmAll.filter((r) => !A.channels.isTest(r)) : null;
     const byChannel = utm ? CAMPAIGNS.map((c) => ({ label: c.label, n: add(utm.filter(c.match).map((r) => r.sessions)) })) : null;
@@ -472,7 +474,7 @@
     const spendOf = (base, a, b) => { const ks = spendKeys(base).filter((k) => D.has(k, 'ad_spend')); return ks.length ? ks.reduce((t, k) => t + D.sum(k, 'ad_spend', null, a, b), 0) : null; };
     return {
       previous_window: prevSteps.length ? { window: U.win(prevFrom < A.LAUNCH ? A.LAUNCH : prevFrom, prevTo), steps: prevSteps.map((x) => ({ step: x.name, value: x.n == null ? null : Number(x.n) })) } : null,
-      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads'], ['LinkedIn Ads', 'linkedin_ads'], ['Reddit Ads', 'reddit_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
+      spend: all ? [['Meta Ads', 'meta'], ['Google Ads', 'google_ads'], ['LinkedIn Ads', 'linkedin_ads'], ['Reddit Ads', 'reddit_ads'], ['TikTok Ads', 'tiktok_ads']].map(([name, k]) => ({ platform: name, spend: spendOf(k, w.from, w.to), previous_spend: prevSteps.length ? spendOf(k, prevFrom, prevTo) : null })).filter((x) => x.spend != null) : [],
       from: w.from, to: w.to, window: U.win(w.from, w.to),
       set_by: w.mode === 'range' ? 'From/To' : `Group by ${A.D.grainName()}`,
       country: all ? 'All countries' : country,
@@ -531,6 +533,7 @@
       { name: 'Google Ads', imp: ['google_ads', 'ad_impressions'], clk: ['google_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => low(r.source) === 'google' && low(r.medium) === 'cpc' },
       { name: 'LinkedIn Ads', imp: ['linkedin_ads', 'ad_impressions'], clk: ['linkedin_ads', liClicks], kind: 'landing page clicks', fromUtm: (r) => low(r.source) === 'linkedin' && /^(paid|cpc|ppc)/.test(low(r.medium)) },
       { name: 'Reddit Ads', imp: ['reddit_ads', 'ad_impressions'], clk: ['reddit_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => /reddit/.test(low(r.source)) && A.paid.paidMedium(r.medium) },
+      { name: 'TikTok Ads', imp: ['tiktok_ads', 'ad_impressions'], clk: ['tiktok_ads', 'ad_clicks'], kind: 'clicks', fromUtm: (r) => /tiktok/.test(low(r.source)) && A.paid.paidMedium(r.medium) },
       { name: 'LinkedIn · organic page', imp: ['linkedin', 'post_impressions'], clk: ['linkedin', 'post_clicks'], kind: 'content clicks', organic: true, fromUtm: (r) => low(r.source) === 'linkedin' && (!D.has('linkedin_ads', 'ad_impressions') || !/^(paid|cpc|ppc)/.test(low(r.medium))) },
     // A platform shows when it or one of its campaigns has the metric (Reddit Ads runs only Rocket so far).
     ].filter((c) => withCampaigns(c.imp[0]).some((k) => D.has(k, c.imp[1]))).map(({ fromUtm, ...c }) => {

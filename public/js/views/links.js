@@ -56,7 +56,7 @@
       const list = `<datalist id="utm-campaigns">${((LV.data && LV.data.utm_campaigns) || []).map((u) => `<option value="${esc(u)}"></option>`).join('')}</datalist>`;
       body = `<div class="change-block">${filter}</div>${counts}<div id="link-table">${table()}</div>${list}`;
     }
-    return `${intro}<section class="section">${U.card({ title: 'Ad campaigns', sub: 'Google Ads, Meta, LinkedIn Ads and Reddit Ads · last 60 days', body })}</section>`;
+    return `${intro}<section class="section">${U.card({ title: 'Ad campaigns', sub: 'Google Ads, Meta, LinkedIn Ads, Reddit Ads and TikTok Ads · last 60 days', body })}</section>`;
   }
   function mount(el) {
     const U = A.ui;
@@ -64,7 +64,7 @@
     if (sel) sel.addEventListener('change', (e) => { LV.show = e.target.value; el.querySelector('#link-table').innerHTML = table(); });
     const save = async (campaign, utm) => {
       const row = ((LV.data && LV.data.rows) || []).find((r) => r.campaign === campaign) || {};
-      const platform = { 'Google Ads': 'google_ads', Meta: 'meta', 'LinkedIn Ads': 'linkedin_ads', 'Reddit Ads': 'reddit_ads' }[(row.platforms || [])[0]] || '';
+      const platform = { 'Google Ads': 'google_ads', Meta: 'meta', 'LinkedIn Ads': 'linkedin_ads', 'Reddit Ads': 'reddit_ads', 'TikTok Ads': 'tiktok_ads' }[(row.platforms || [])[0]] || '';
       LV.saving = campaign; el.querySelector('#link-table').innerHTML = table();
       try {
         await A.api('api/campaign-links', { method: 'PUT', body: JSON.stringify({ campaign, utm_campaign: utm, platform }) });

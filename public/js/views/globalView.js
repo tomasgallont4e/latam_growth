@@ -2,7 +2,7 @@
 /* Global view (2026-12-11, launch checklist 7.1, 7.3 and 7.4): every campaign together, by country.
    1. Countries and campaigns: sign-ups, projects and ad spend of each country, one column per campaign. The rows are the
       campaign × country rows of the connectors (lib/geo.js): ph_accounts_campaign_geo, ph_projects_campaign_geo and
-      ad_spend_campaign_geo. Spend the networks send with no country (Reddit, very small LinkedIn counts) stays in No country,
+      ad_spend_campaign_geo. Spend the networks send with no country (Reddit, TikTok, very small LinkedIn counts) stays in No country,
       so each column adds up to the campaign's own spend.
    2. Launch reads: the sign-ups since the launch opened, at 6:00 pm and at 24 hours, with the accounts that created a
       project, by country, language and campaign (lib/launchReport.js, snapshot launch_accounts).

@@ -9,7 +9,7 @@
      the tags each landing page serves (lib/trackingHealth.js). */
 (function (A) {
   const SECTION = { '': 'All programs', latam: 'LATAM', rocket: 'Rocket', lovable: 'Lovable', anything: 'Anything.com', global: 'Global launch' };
-  const PLATFORM = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', ga4: 'GA4', posthog: 'PostHog' };
+  const PLATFORM = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads', ga4: 'GA4', posthog: 'PostHog' };
   const redraw = () => (A.renderSoon || A.render)();
   const field = (id, label, input) => `<label class="field" for="${id}"><span>${label}</span>${input}</label>`;
   const opts = (list, cur) => list.map(([v, t]) => `<option value="${A.ui.esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${A.ui.esc(t)}</option>`).join('');

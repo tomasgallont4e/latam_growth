@@ -264,7 +264,7 @@
       { t: 'Projects', num: 1, f: (x) => dfCell(x, 'projects') },
     ];
     const totals = U.table([
-      { t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => `${U.esc(U.dshort(x.date))}${x.partial ? ' <span class="pill pill-neutral">Today · partial</span>' : ''}` },
+      { t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'tiktok_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => `${U.esc(U.dshort(x.date))}${x.partial ? ' <span class="pill pill-neutral">Today · partial</span>' : ''}` },
       ...cols.slice(0, 6),
       { t: 'Logins', num: 1, f: (x) => dfCell(x, 'logins') },
       ...cols.slice(6),
@@ -272,7 +272,7 @@
     ], (r.days || []).slice().reverse());
     const filtered = rows.filter((x) => (!d.channel || x.channel === d.channel) && (!d.campaign || x.campaign === d.campaign));
     const detail = filtered.length
-      ? U.table([{ t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => U.esc(U.dshort(x.date)) }, { t: 'Channel', f: (x) => U.esc(x.channel) },
+      ? U.table([{ t: 'Day', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'tiktok_ads', 'linkedin_ads', 'ga4', 'hubspot', 'posthog']), f: (x) => U.esc(U.dshort(x.date)) }, { t: 'Channel', f: (x) => U.esc(x.channel) },
         // A row joined through a campaign link carries the utm_campaign; its ad campaigns follow.
         { t: 'Campaign', f: (x) => `${U.esc(x.campaign)}${x.ad_campaigns && x.ad_campaigns.length && (x.ad_campaigns.length > 1 || x.ad_campaigns[0].toLowerCase() !== String(x.campaign).toLowerCase()) ? `<small class="text-muted df-ads">Ads: ${U.esc(x.ad_campaigns.join(', '))}</small>` : ''}` }, ...cols], filtered.slice(0, 200))
       : U.empty('No rows', 'No row matches this channel and campaign.', 'filter');

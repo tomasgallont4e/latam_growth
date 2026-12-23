@@ -598,6 +598,6 @@ test('both prompts say clicks to the landing to sessions is never sized, and the
     assert.match(p, /click_to_session_pct/);
   }
   assert.match(INSIGHTS_SYSTEM, /Never name an ad platform setting \(placements, Audience Network/);
-  assert.match(INSIGHTS_SYSTEM, /The ad platforms are Google Ads, Meta Ads, LinkedIn Ads and Reddit Ads/, 'LinkedIn Ads and Reddit Ads run since December');
+  assert.match(INSIGHTS_SYSTEM, /The ad platforms are Google Ads, Meta Ads, LinkedIn Ads, Reddit Ads and TikTok Ads/, 'LinkedIn Ads and Reddit Ads run since December, TikTok Ads from Dec 22');
   assert.doesNotMatch(INSIGHTS_SYSTEM, /there are no LinkedIn ads|head of growth for LATAM/);
 });
