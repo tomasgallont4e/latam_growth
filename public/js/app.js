@@ -610,7 +610,8 @@
   // ---------- load and period
   A.load = async () => {
     S.loadedAt = Date.now();
-    try { S.data = await A.api('api/data'); A.render(); }
+    // Community links under their own campaign (channels.js separateCommunities), before any view reads the rows.
+    try { const d = await A.api('api/data'); S.data = A.channels ? A.channels.separateCommunities(d) : d; A.render(); }
     catch (e) {
       if (e.message !== 'code') document.getElementById('view').innerHTML = `<section class="card">${U.empty('Could not load the data', `${U.esc(e.message)}. Reload the page; if it persists, check the app logs.`, 'triangle-exclamation')}</section>`;
     }

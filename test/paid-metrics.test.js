@@ -1391,7 +1391,7 @@ test('Top content leaves Rocket posts to the Rocket tab and shows what each post
   assert.match(card, /LinkedIn page posts published Oct 1 – Dec 4 · ranked by engagement rate · 3 of 3 ranked/);
   assert.match(card, />LATAM carousel<\/a><button type="button" class="post-preview" data-preview="urn:li:ugcPost:303" aria-expanded="false">Preview<\/button><br><small class="text-muted">images · piece <code>carousel_es<\/code><\/small>/);
   assert.match(card, /<span>No link<\/span><br><small class="text-muted">video<\/small>/, 'no urn: no preview');
-  assert.match(card, /are in the Rocket tab: 2 in these dates\. 1 post has a link the sync could not read, so it stays in Social and Paid\./);
+  assert.match(card, /are in the Rocket tab: 2 in these dates\. 1 post has a link the sync could not read, so it stays in Social\./);
   assert.doesNotMatch(card, /NaN|undefined/);
   for (const r of [{ utm_campaign: 'From_Rocket_search_es' }, { link: 'https://go.think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocket/es/' }]) assert.equal(A.isRocketPost(r), true, JSON.stringify(r));
   for (const r of [{ link: 'https://think4ever.com/rocket' }, { link: 'https://go.think4ever.com/rocketship' }, { utm_campaign: 'launch_latam_202611' }, {}]) assert.equal(A.isRocketPost(r), false, JSON.stringify(r));
@@ -1457,7 +1457,7 @@ function clarityFixture(extra = []) {
   }, ...extra];
 }
 
-test('Landing owns Clarity; Social and Paid contains no duplicate landing diagnostics', () => {
+test('Landing owns Clarity; Social contains no duplicate landing diagnostics', () => {
   const A = dashboard();
   A.S.data.snapshots = clarityFixture();
   const landing = A.views.landing.render();
@@ -1901,7 +1901,7 @@ test('Overview groups by week by default and splits impressions to clicks by ad 
   assert.match(fed.steps[1].note, /GA4 landing UTM report does not cover these dates/);
 });
 
-test('Overview has no click split line; the network table lives in Social and Paid', () => {
+test('Overview has no click split line; the network table lives in Social', () => {
   const A = dashboard();
   A.S.from = '2026-11-01'; A.S.to = '2026-11-14'; A.S.ovWin = 'range';
   const d = '2026-11-12';
@@ -1929,7 +1929,7 @@ test('Overview has no click split line; the network table lives in Social and Pa
     ] },
   );
   const html = A.views.overview.render();
-  assert.doesNotMatch(html, /Clicks that open the page → landing sessions, by network|class="ov-click-split"|Ad clicks that load the page/, 'the network table moved to Social and Paid');
+  assert.doesNotMatch(html, /Clicks that open the page → landing sessions, by network|class="ov-click-split"|Ad clicks that load the page/, 'the network table moved to Social');
   assert.doesNotMatch(html, /ov-click-split-line/, 'step 2 is visits now, so the click split line is gone');
   assert.doesNotMatch(html, /Google Ads by device/);
   const social = A.views.social.render();
@@ -1942,7 +1942,7 @@ test('Overview has no click split line; the network table lives in Social and Pa
   assert.equal(fed.click_split.paired_total.lost_after_click, 613);
 });
 
-// Social and Paid · Ad clicks that load the page. Meta clicks before the Meta Pixel (2026-11-18) are left out so
+// Social · Ad clicks that load the page. Meta clicks before the Meta Pixel (2026-11-18) are left out so
 // clicks and page loads cover the same days.
 function pageLoadFixture(A, { pixel = true } = {}) {
   A.S.from = '2026-11-10'; A.S.to = '2026-11-23';
@@ -1971,7 +1971,7 @@ function pageLoadFixture(A, { pixel = true } = {}) {
 const cell = (v) => `<td class="td-num">${v}</td>`;
 const none = '<span class="text-muted">–</span>';
 
-test('Social and Paid shows ad clicks that load the page, with the Meta row clipped to the Meta Pixel date', () => {
+test('Social shows ad clicks that load the page, with the Meta row clipped to the Meta Pixel date', () => {
   const A = dashboard();
   pageLoadFixture(A);
   const html = A.views.social.render();
@@ -1999,7 +1999,7 @@ test('Social and Paid shows ad clicks that load the page, with the Meta row clip
   assert.doesNotMatch(section, /—/, 'no em dashes in the new section');
 });
 
-test('Social and Paid shows – for Meta page loads without the pixel coverage snapshot or before the pixel', () => {
+test('Social shows – for Meta page loads without the pixel coverage snapshot or before the pixel', () => {
   const A = dashboard();
   pageLoadFixture(A, { pixel: false });
   const html = A.views.social.render();
@@ -2018,7 +2018,7 @@ test('Social and Paid shows – for Meta page loads without the pixel coverage s
   assert.doesNotMatch(before, /NaN|Infinity/);
 });
 
-test('Social and Paid page loads never show NaN, Infinity or a fake 0', () => {
+test('Social page loads never show NaN, Infinity or a fake 0', () => {
   const A = dashboard();
   A.S.from = '2026-11-18'; A.S.to = '2026-11-23';
   const win = { from: '2026-10-01', to: '2026-11-24', pulled_at: '2026-11-24T12:00:00Z' };

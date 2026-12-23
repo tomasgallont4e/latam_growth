@@ -17,7 +17,7 @@
   // Results by piece (asked by Publicidad in the 2026-12-04 meeting): each utm_content, the asset id in the UTM convention,
   // with its GA4 sessions and the accounts and verified people whose first touch carried it, in the attribution window.
   // Acquisition lists every piece in a table of its own, so the campaign table keeps its totals. Each campaign's
-  // Social and Paid tab (views/campaign.js) lists the pieces of that campaign (keep) with a campaign filter (filter: { key, all }; the
+  // Social tab (views/campaign.js) lists the pieces of that campaign (keep) with a campaign filter (filter: { key, all }; the
   // choice is kept in A.store under key). GA4 and PostHog rows are matched on the four UTM values, case ignored; they are
   // never linked person by person.
   const PIECES_SHOWN = 30;

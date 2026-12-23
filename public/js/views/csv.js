@@ -130,7 +130,7 @@
 2026-10-20,ad_spend,35.5,campaign,LATAM launch
 2026-10-20,ad_clicks,120,campaign,LATAM launch
 2026-10-20,followers,842,,</pre>
-        <p class="card-note">Paid metrics: <code>ad_spend</code>, <code>ad_impressions</code>, <code>ad_clicks</code>, <code>ad_results</code>. They feed Social and Paid and the ad spend, clicks and CTR goals.</p>
+        <p class="card-note">Paid metrics: <code>ad_spend</code>, <code>ad_impressions</code>, <code>ad_clicks</code>, <code>ad_results</code>. They feed Social and the ad spend, clicks and CTR goals.</p>
         <p class="card-note">LinkedIn Ads: in Campaign Manager open Advertise, pick the dates, then Export, Campaign performance, Daily. Load the file as it is and keep the source LinkedIn Ads (manual). Sponsored impressions join the Overview funnel.</p>
         <p class="card-note">Monthly targets are not loaded here: use the upload on the Targets screen.</p>
         <div class="form-row mt-16"><button type="button" class="btn btn-secondary" data-dl-csv>${U.icon('file-arrow-down')} Download all daily data (CSV)</button><button type="button" class="btn btn-ghost" data-go="targets">${U.icon('bullseye')} Targets</button></div>`,

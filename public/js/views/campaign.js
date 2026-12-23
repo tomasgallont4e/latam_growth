@@ -795,7 +795,7 @@
     if (A.bindPosts) A.bindPosts(el, c.key);
     if (A.campaignGeo && A.campaignGeo.bind) A.campaignGeo.bind(el, c);
   }
-  const TITLES = { executive: 'Executive', acquisition: 'Acquisition', conversion: 'Conversion', social: 'Social and Paid', landing: 'Landing' };
+  const TITLES = { executive: 'Executive', acquisition: 'Acquisition', conversion: 'Conversion', social: 'Social', landing: 'Landing' };
   for (const [section, draw] of Object.entries(SECTIONS)) {
     A.views[`campaign-${section}`] = { title: TITLES[section], render: () => { const c = current(); return draw(c, cards(c)); }, mount };
   }

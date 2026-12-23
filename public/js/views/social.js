@@ -1,5 +1,5 @@
 'use strict';
-/* Social and Paid: spend, clicks, CTR and attributed acquisition costs (a cost drop is good),
+/* Social: spend, clicks, CTR and attributed acquisition costs (a cost drop is good),
    spend by platform, daily spend, per-platform campaigns, LinkedIn organic, where Clarity
    sessions opened, and ad library checks. */
 (function (A) {
@@ -119,7 +119,7 @@
   // Rocket posts (decided in the 2026-12-04 meeting: Rocket content goes in the Rocket tab, LATAM content stays here):
   // a post whose link carries a campaign starting with from-rocket or opens the /rocket landing. lib/connectors.js reads
   // each post's link, its UTMs and what it shows. The same card, with its own Rank by and Show, is each campaign's
-  // posts card (views/campaign.js, Social and Paid); Social keeps every other post.
+  // posts card (views/campaign.js, Social); Social keeps every other post.
   // Since 2026-12-08 every campaign works the same way (Lovable: a from-lovable campaign or the /lovable landing):
   // postCampaign says whose post it is, and each campaign tab shows its own posts.
   const postCampaign = (r) => {
@@ -138,7 +138,7 @@
   for (const c of A.channels.CAMPAIGNS.filter((x) => x.key !== 'latam')) {
     POST_SCOPES[c.key] = { cls: `${c.key}-posts`, title: `${c.name} posts`, name: c.name, campaign: c, keys: { by: `t4e-growth-${c.key}-top-by`, show: `t4e-growth-${c.key}-top-show` }, keep: (r) => postCampaign(r) === c.key, what: `${c.name} LinkedIn posts` };
   }
-  // LATAM's Social and Paid tab is the campaign layout too (2026-12-08): its posts card is the posts of no other campaign.
+  // LATAM's Social tab is the campaign layout too (2026-12-08): its posts card is the posts of no other campaign.
   POST_SCOPES.latam = { cls: 'latam-posts', title: 'LATAM posts', name: 'LATAM', latam: true, keys: { by: 't4e-growth-latam-top-by', show: 't4e-growth-latam-top-show' }, keep: (r) => postCampaign(r) === 'latam', what: 'LATAM LinkedIn posts' };
   const MEDIA = { image: 'image', images: 'images', video: 'video', document: 'document', article: 'link card', poll: 'poll', repost: 'repost', text: 'text only' };
   function topContent(scope = 'social') {
@@ -205,12 +205,12 @@
     body = controls + body;
     const why = (p) => (mc && mc[p] && mc[p].available === false && mc[p].reason ? ` ${mc[p].reason}` : '');
     const engagementNote = `Engagement = (clicks + reactions + comments + reposts) / impressions, as LinkedIn reports it. Lifetime numbers: recent posts are still growing. Posts under ${MIN_IMPRESSIONS} impressions are not ranked by engagement or CTR; the counts rank every post. Rank by and Show stay as you leave them in this browser.`;
-    const unreadNote = unread ? ` ${unread} ${unread === 1 ? 'post has a link' : 'posts have links'} the sync could not read, so ${unread === 1 ? 'it stays' : 'they stay'} in Social and Paid.` : '';
+    const unreadNote = unread ? ` ${unread} ${unread === 1 ? 'post has a link' : 'posts have links'} the sync could not read, so ${unread === 1 ? 'it stays' : 'they stay'} in Social.` : '';
     const previewNote = 'Preview shows the post as LinkedIn shows it; piece is its utm_content.';
     const notes = rocket ? [
       P.latam
-        ? `LATAM posts: LinkedIn page posts whose link carries no Rocket, Lovable, Anything.com or Global launch campaign and does not open their landings. Rocket, Lovable, Anything.com and Global launch posts are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote}`
-        : `${cname} posts: LinkedIn page posts whose link carries a campaign starting with ${cc ? cc.utmLabel || cc.prefix : 'from-rocket'} or opens the ${cc ? cc.landingLabel : '/rocket'} landing. LATAM Social and Paid keeps the posts of no campaign.${unreadNote}`,
+        ? `LATAM posts: LinkedIn page posts whose link carries no Rocket, Lovable, Anything.com or Global launch campaign and does not open their landings. Rocket, Lovable, Anything.com and Global launch posts are in each campaign's Social${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote}`
+        : `${cname} posts: LinkedIn page posts whose link carries a campaign starting with ${cc ? cc.utmLabel || cc.prefix : 'from-rocket'} or opens the ${cc ? cc.landingLabel : '/rocket'} landing. LATAM Social keeps the posts of no campaign.${unreadNote}`,
       engagementNote,
       `${previewNote} GA4 sessions and accounts per piece are in Results by piece above.`,
     ] : [
@@ -218,7 +218,7 @@
       `Instagram and Facebook: no statistics per post yet.${why('instagram')}${why('facebook')} The Meta connector reads daily views only, so per-post numbers need a connector addition.`,
       'Paid pieces: Meta and LinkedIn Ads sync by campaign, not by ad. GA4 sessions by piece (utm_content) are in Acquisition, UTM campaigns by period.',
       'X, YouTube and TikTok: no connector.',
-      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
+      `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
     ];
     const sub = rows.length ? `${P.what} published ${U.win(S.from, S.to)} · ranked by ${M.key === 'engagement_rate' ? 'engagement rate' : M.words} · ${U.fmt(ranked.length)} of ${U.fmt(rows.length)} ranked${median != null ? ` · median ${fmtVal(median)}` : ''}` : U.win(S.from, S.to);
     return `<section class="section">${U.card({ cls: P.cls, title: P.title, sub, right: U.srcPill('linkedin', 'per post'), body: `${body}<p class="card-note">${U.esc(notes.join(' '))}</p>` })}</section>`;
@@ -464,5 +464,5 @@
   function mount(el) { bindPosts(el, 'social'); }
   A.postsCard = (scope) => topContent(scope);
   A.bindPosts = bindPosts;
-  A.views.social = { title: 'Social and Paid', render, mount };
+  A.views.social = { title: 'Social', render, mount };
 })(window.App);

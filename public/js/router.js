@@ -14,7 +14,7 @@
     { key: 'acquisition', label: 'Acquisition', icon: 'globe' },
     { key: 'conversion', label: 'Conversion', icon: 'filter' },
     { key: 'product', label: 'Product usage', icon: 'cubes' },
-    { key: 'social', label: 'Social and Paid', icon: 'bullhorn' },
+    { key: 'social', label: 'Social', icon: 'bullhorn' },
     { key: 'landing', label: 'Landing', icon: 'mobile-screen' },
     { key: 'pages', label: 'Pages', icon: 'file-lines' },
     { key: 'targets', label: 'Targets', icon: 'bullseye' },

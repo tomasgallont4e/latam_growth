@@ -110,11 +110,11 @@ Historical traffic without UTMs will remain `(not set)`; this is expected and sh
 ### Paid unit costs (Phase 1)
 
 After updating the dashboard, restart the service and sync Meta, GA4 and HubSpot.
-Social and Paid shows CPM, CPC, cost per paid session and cost per attributed form sign-up,
+Social shows CPM, CPC, cost per paid session and cost per attributed form sign-up,
 with a table by paid channel. Existing country selectors, goals and chart grouping are preserved.
 
 - Meta `ad_clicks` now uses `inline_link_clicks`. The explicit `ad_link_clicks` metric marks the new definition;
-  old loads need a sync before the Social and Paid click/CPC cards can be compared. `ad_platform_clicks`
+  old loads need a sync before the Social click/CPC cards can be compared. `ad_platform_clicks`
   preserves all-clicks. Link clicks can lead to destinations within Meta, so they are not landing sessions.
 - GA4 uses a dedicated paginated date/source/medium report for `ga_paid_sessions`, independent of the capped
   campaign/city/page snapshot. Source aliases (meta/facebook/instagram, linkedin, google) and paid media

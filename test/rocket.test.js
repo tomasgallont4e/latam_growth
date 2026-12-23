@@ -251,8 +251,8 @@ test('the Rocket tab lists results by piece for Rocket UTMs only, with a filter 
   let html = rocketTabs(A);
   let pieces = card(html);
   assert.match(html, /card-title">Results by piece \(utm_content\) · Dec 1 – Dec 4</);
-  // Since 2026-12-08 Results by piece opens the campaign's Social and Paid tab; the channel table and the Google Ads campaigns are in Acquisition.
-  assert.ok(A.views['campaign-social'].render().includes('card pieces'), 'in Social and Paid');
+  // Since 2026-12-08 Results by piece opens the campaign's Social tab; the channel table and the Google Ads campaigns are in Acquisition.
+  assert.ok(A.views['campaign-social'].render().includes('card pieces'), 'in Social');
   assert.ok(!A.views['campaign-acquisition'].render().includes('card pieces'));
   // 2 pieces with visits, plus the 2 Reddit pieces set up in CAMPAIGNS (from-rocket-reddit) that have none yet.
   assert.match(pieces, /4 pieces · Rocket UTMs only \(campaign from-rocket…\) · GA4 sessions/);
@@ -302,7 +302,7 @@ test('the Rocket tab lists the Rocket LinkedIn posts with their own Rank by, Sho
   const html = rocketTabs(A);
   const at = html.indexOf('card rocket-posts');
   const social = A.views['campaign-social'].render();
-  assert.ok(social.indexOf('card rocket-posts') > social.indexOf('card pieces'), 'right under Results by piece, in Social and Paid');
+  assert.ok(social.indexOf('card rocket-posts') > social.indexOf('card pieces'), 'right under Results by piece, in Social');
   const card = html.slice(at, html.indexOf('</section>', at));
   assert.match(card, /card-title">Rocket posts</);
   assert.match(card, /Rocket LinkedIn posts published Dec 1 – Dec 4 · ranked by engagement rate · 0 of 1 ranked/);
