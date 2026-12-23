@@ -8,7 +8,7 @@
    - Tracking health (item 13): the ads' links and their tags, the tags that arrived at GA4, clicks next to visits, and
      the tags each landing page serves (lib/trackingHealth.js). */
 (function (A) {
-  const SECTION = { '': 'All programs', latam: 'LATAM', rocket: 'Rocket', lovable: 'Lovable', anything: 'Anything.com', global: 'Global launch' };
+  const SECTION = { '': 'All programs', ...Object.fromEntries(((A.channels && A.channels.CAMPAIGNS) || []).map((c) => [c.key, c.name])) };
   const PLATFORM = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', ga4: 'GA4', posthog: 'PostHog' };
   const redraw = () => (A.renderSoon || A.render)();
   const field = (id, label, input) => `<label class="field" for="${id}"><span>${label}</span>${input}</label>`;

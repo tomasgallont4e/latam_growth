@@ -8,7 +8,7 @@
 (function (A) {
   const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads' };
   const PLATFORMS = Object.keys(NAME);
-  const SECTION = { all: 'All programs', latam: 'LATAM', rocket: 'Rocket', lovable: 'Lovable', anything: 'Anything.com', global: 'Global launch' };
+  const SECTION = { all: 'All programs', ...Object.fromEntries(((A.channels && A.channels.CAMPAIGNS) || []).map((c) => [c.key, c.name])) };
   const redraw = () => (A.renderSoon || A.render)();
   const val = (el, id) => { const x = el.querySelector(`#${id}`); return x ? x.value.trim() : ''; };
   const field = (id, label, input, cls = '') => `<label class="field ${cls}" for="${id}"><span>${label}</span>${input}</label>`;

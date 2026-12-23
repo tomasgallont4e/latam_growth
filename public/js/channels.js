@@ -101,7 +101,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // reply_ or comment_, and names them "community · <campaign>", which this rule reads. A community link of another
   // campaign (from-lovable, from-rocket, developer_network…) stays in that campaign.
   // To add links that follow neither form, add their utm_campaign here.
-  const COMMUNITY_CAMPAIGN = /^(launch[-_])?communit(y|ies)([-_ ]|$)/;
+  const COMMUNITY_CAMPAIGN = /^(launch[-_]community([-_]|$)|community · )/;
   function isCommunityCampaign(campaign) { return COMMUNITY_CAMPAIGN.test(norm(campaign)); }
   function communityCampaign({ medium, campaign, content } = {}) {
     if (words(campaign)[0] !== 'launch' || isCommunityCampaign(campaign)) return campaign;
@@ -112,10 +112,16 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   function separateCommunities({ metrics = [], snapshots = [], ...rest } = {}) {
     const utmMetric = (r) => {
       if (!r || r.dim !== 'utm') return r;
-      const p = String(r.dim_value || '').split('|'), name = communityCampaign({ medium: p[1], campaign: p[2], content: p[3] });
-      return name === p[2] ? r : { ...r, dim_value: [p[0], p[1], name, ...p.slice(3)].join('|') };
+      const old = String(r.dim_value || ''), dim_value = joined(old);
+      return dim_value === old ? r : { ...r, dim_value };
+    };
+    const joined = (v) => {
+      const p = v.split('|'), name = communityCampaign({ medium: p[1], campaign: p[2], content: p[3] });
+      return name === p[2] ? v : [p[0], p[1], name, ...p.slice(3)].join('|');
     };
     const row = (r) => {
+      // The customer path rows keep the four UTMs in one field.
+      if (r && typeof r.utm === 'string') { const utm = joined(r.utm); return utm === r.utm ? r : { ...r, utm }; }
       if (!r || typeof r !== 'object' || !r.campaign || !('medium' in r || 'content' in r)) return r;
       const name = communityCampaign(r);
       return name === r.campaign ? r : { ...r, campaign: name };
@@ -216,9 +222,9 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'global', name: 'Global launch', product: 'Think4Ever global launch', icon: 'globe', start: '2026-12-11', prefix: 'launch_global', utmLabel: 'launch_ outside LATAM',
       utm: { test: isGlobalLaunch }, landing: START_PAGES, landingLabel: '/start and /{language}/start outside LATAM (/fr/start, /es-es/start…)', sharedLanding: true,
       sources: { google_ads: 'google_ads_global', meta: 'meta_global', linkedin_ads: 'linkedin_ads_global', reddit_ads: 'reddit_ads_global' } },
-    // Communities: no paid media (sources empty) and no landing of its own; every page one of its links opens is its landing.
+    // Communities: no paid media (sources empty) and no landing of its own; any campaign landing one of its links opens is its landing.
     { key: 'communities', name: 'Communities', product: 'Posts and replies in communities', icon: 'comments', start: '2026-12-15', prefix: 'launch_community', utmLabel: 'launch_community or community',
-      utm: { test: isCommunityCampaign }, landing: /(?!)/, landingLabel: 'any page a community link opens', sources: {} },
+      utm: { test: isCommunityCampaign }, landing: /(?!)/, landingLabel: 'landings opened from a community link', sources: {} },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
@@ -285,8 +291,9 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   // on /es/start is Global), and with no UTM or no code the page decides (startPageRegion: /es/start and the Brazil page
   // are LATAM, /start and the other languages Global). Any other landing belongs to its campaign, whatever brings the visit.
   function landingKey(page, campaign) {
-    // A community link has no landing of its own: the visit is Communities' on whatever page it opens.
-    if (isCommunityCampaign(campaign)) return 'communities';
+    // A community link has no landing of its own: the visit is Communities' on any landing of go.think4ever.com it opens.
+    // Other pages (the blog, the site) are nobody's landing, so the campaigns add up to the funnel of all of them.
+    if (isCommunityCampaign(campaign)) return pageKey(page) ? 'communities' : 'latam';
     const p = pathOf(page), hits = OWNED.filter((x) => x.landing.test(p));
     if (!hits.length) return 'latam';
     // A page two campaigns share (/ready: Lovable and Emergent) belongs to the visit's campaign when it is one of them,
