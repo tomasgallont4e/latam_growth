@@ -132,10 +132,10 @@
   // Time zones (asked 2026-12-16, analyst list item 15: "time zone next to every date"). Each source counts its days in
   // its own zone, the one lib/freshness.js reports as complete.tz: Google Ads Toronto, Reddit New York, PostHog and
   // LinkedIn UTC, Meta, GA4 and HubSpot Bogota. The times the dashboard writes are Bogota (UTC-5 all year).
-  const ZONE_DEFAULT = { google_ads: 'America/Toronto', reddit_ads: 'America/New_York', posthog: 'UTC', linkedin_ads: 'UTC', linkedin: 'UTC', meta: 'America/Bogota', ga4: 'America/Bogota', hubspot: 'America/Bogota' };
+  const ZONE_DEFAULT = { google_ads: 'America/Toronto', reddit_ads: 'America/New_York', tiktok_ads: 'UTC', posthog: 'UTC', linkedin_ads: 'UTC', linkedin: 'UTC', meta: 'America/Bogota', ga4: 'America/Bogota', hubspot: 'America/Bogota' };
   const ZONE_NAME = { 'America/Toronto': 'Toronto', 'America/New_York': 'New York', 'America/Bogota': 'Bogota', UTC: 'UTC', 'Etc/UTC': 'UTC' };
-  const SOURCE_NAME = { google_ads: 'Google Ads', reddit_ads: 'Reddit Ads', linkedin_ads: 'LinkedIn Ads', linkedin: 'LinkedIn page', meta: 'Meta', posthog: 'PostHog', ga4: 'GA4', hubspot: 'HubSpot', clarity: 'Clarity' };
-  const BASES = ['google_ads', 'reddit_ads', 'linkedin_ads', 'linkedin', 'meta', 'posthog', 'ga4', 'hubspot', 'clarity'];
+  const SOURCE_NAME = { google_ads: 'Google Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads', linkedin_ads: 'LinkedIn Ads', linkedin: 'LinkedIn page', meta: 'Meta', posthog: 'PostHog', ga4: 'GA4', hubspot: 'HubSpot', clarity: 'Clarity' };
+  const BASES = ['google_ads', 'reddit_ads', 'tiktok_ads', 'linkedin_ads', 'linkedin', 'meta', 'posthog', 'ga4', 'hubspot', 'clarity'];
   // google_ads_rocket, meta_global… count their days like their platform.
   U.baseSource = (key) => { const k = String(key || ''); return BASES.find((b) => k === b || k.startsWith(`${b}_`)) || k; };
   U.zone = (key) => {
@@ -156,14 +156,14 @@
   // Every zone in one line, for the page strip and notes.
   U.zoneLine = () => {
     const by = {};
-    for (const k of ['google_ads', 'reddit_ads', 'meta', 'ga4', 'hubspot', 'posthog', 'linkedin_ads']) (by[U.zoneName(U.zone(k))] = by[U.zoneName(U.zone(k))] || []).push(SOURCE_NAME[k]);
+    for (const k of ['google_ads', 'reddit_ads', 'tiktok_ads', 'meta', 'ga4', 'hubspot', 'posthog', 'linkedin_ads'].filter((x) => x !== 'tiktok_ads' || ((A.S.data && A.S.data.sources) || []).some((s) => s.key === x && s.auto))) (by[U.zoneName(U.zone(k))] = by[U.zoneName(U.zone(k))] || []).push(SOURCE_NAME[k]);
     return Object.entries(by).map(([z, names]) => `${names.join(', ')}: ${z}`).join(' · ');
   };
   // "Data complete through" per source (lib/freshness.js, asked 2026-12-16), at the top of every dashboard page: the last
   // final day of each source, a day the source sent and that did not change for 24 hours of loads. "+N not final" counts
   // the later days that arrived but can still change. Amber when the final day is more than 3 days old. The tooltip says
   // the time zone the source counts its days in and when it last loaded.
-  const FRESH = [['google_ads', 'Google Ads'], ['meta', 'Meta'], ['reddit_ads', 'Reddit'], ['linkedin_ads', 'LinkedIn Ads'], ['posthog', 'PostHog'], ['ga4', 'GA4'], ['hubspot', 'HubSpot']];
+  const FRESH = [['google_ads', 'Google Ads'], ['meta', 'Meta'], ['reddit_ads', 'Reddit'], ['tiktok_ads', 'TikTok'], ['linkedin_ads', 'LinkedIn Ads'], ['posthog', 'PostHog'], ['ga4', 'GA4'], ['hubspot', 'HubSpot']];
   const dayList = (list) => list.map((d) => U.dshort(d)).join(', ');
   U.freshTip = (s) => {
     const c = s.complete;

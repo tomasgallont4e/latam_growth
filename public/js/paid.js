@@ -14,6 +14,8 @@
     google_ads: ['google', 'googleads', 'google-ads', 'adwords'],
     // Reddit Ads (2026-12-08, from-rocket-reddit: reddit / paid_social). Organic Reddit posts use medium community.
     reddit: ['reddit', 'reddit.com'],
+    // TikTok Ads (2026-12-21, launch_tiktok_glb_202612: tiktok / paid_social). Organic TikTok posts use another medium.
+    tiktok: ['tiktok', 'tiktok.com', 'tiktok-ads'],
   };
   // A paid medium, whatever the platform (the goals spec: cpc, paid_social, paid, display...).
   const paidMedium = (medium) => /^(paid|paid-social|paid-search|cpc|ppc|display|cpm)$/.test(norm(medium));

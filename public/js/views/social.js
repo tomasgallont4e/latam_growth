@@ -217,7 +217,7 @@
       engagementNote,
       `Instagram and Facebook: no statistics per post yet.${why('instagram')}${why('facebook')} The Meta connector reads daily views only, so per-post numbers need a connector addition.`,
       'Paid pieces: Meta and LinkedIn Ads sync by campaign, not by ad. GA4 sessions by piece (utm_content) are in Acquisition, UTM campaigns by period.',
-      'X, YouTube and TikTok: no connector.',
+      'X, YouTube and TikTok posts: no connector (TikTok Ads has its own, in the paid tables).',
       `Rocket, Lovable, Anything.com and Global launch posts (link with a from-rocket, from-lovable, from-emergent, ready-, from-anything or launch_ outside LATAM campaign, or to their landing) are in each campaign's Social and Paid${rocketOut ? `: ${rocketOut} in these dates` : ''}.${unreadNote} ${previewNote}`,
     ];
     const sub = rows.length ? `${P.what} published ${U.win(S.from, S.to)} · ranked by ${M.key === 'engagement_rate' ? 'engagement rate' : M.words} · ${U.fmt(ranked.length)} of ${U.fmt(rows.length)} ranked${median != null ? ` · median ${fmtVal(median)}` : ''}` : U.win(S.from, S.to);

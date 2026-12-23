@@ -6,7 +6,7 @@
    - Landing history (item 12): what changed on a landing page, with the sign-up rate of the days before and after.
    Each record keeps who saved it and when; the Dates filter applies. */
 (function (A) {
-  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads' };
+  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads' };
   const PLATFORMS = Object.keys(NAME);
   const SECTION = { all: 'All programs', latam: 'LATAM', rocket: 'Rocket', lovable: 'Lovable', anything: 'Anything.com', global: 'Global launch' };
   const redraw = () => (A.renderSoon || A.render)();
@@ -200,7 +200,7 @@
       { t: 'Ad spend', num: 1, f: (m) => `${U.money(m.ad_total)}<span class="change-sub">${PLATFORMS.filter((p) => m.ads[p]).map((p) => `${esc(NAME[p])} ${U.money(m.ads[p])}`).join(' · ')}</span>` },
       { t: 'Other costs', num: 1, f: (m) => `${U.money(m.other_total)}<span class="change-sub">${m.other.map((o) => `${esc(o.name)} ${U.money(o.usd)}`).join(' · ') || 'none recorded'}</span>` },
       { t: 'All marketing', num: 1, f: (m) => `<b>${U.money(m.total)}</b>` },
-    ], months) + `<p class="card-note">Ad spend is the stored daily spend in US dollars of Google Ads, Meta, LinkedIn Ads and Reddit Ads. Other costs are the records below with a cost, by their date. Total in ${esc(U.win(c.from, c.to))}: ${U.money(c.total)} (ads ${U.money(c.ad_total)}, other ${U.money(c.other_total)}).</p>`;
+    ], months) + `<p class="card-note">Ad spend is the stored daily spend in US dollars of Google Ads, Meta, LinkedIn Ads, Reddit Ads and TikTok Ads. Other costs are the records below with a cost, by their date. Total in ${esc(U.win(c.from, c.to))}: ${U.money(c.total)} (ads ${U.money(c.ad_total)}, other ${U.money(c.other_total)}).</p>`;
   }
   function renderMkt() {
     const U = A.ui, esc = U.esc, S = A.S;

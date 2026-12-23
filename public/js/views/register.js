@@ -7,9 +7,9 @@
 (function (A) {
   const RV = { status: 'idle', data: null, error: '', platform: 'all', state: 'all', q: '', editing: '', saving: '' };
   const keyOf = (r) => `${r.platform}|${r.campaign}`;
-  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads' };
-  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning' };
-  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads'];
+  const NAME = { google_ads: 'Google Ads', meta: 'Meta', linkedin_ads: 'LinkedIn Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads' };
+  const PF = { google_ads: 'info', meta: 'neutral', linkedin_ads: 'success', reddit_ads: 'warning', tiktok_ads: 'neutral' };
+  const PLATFORMS = ['google_ads', 'meta', 'linkedin_ads', 'reddit_ads', 'tiktok_ads'];
   const STATES = [['all', 'All'], ['active', 'Active'], ['paused', 'Paused'], ['other', 'Ended or other']];
   const stateOf = (r) => (/^(active|enabled)$/i.test(String(r.status || '')) ? 'active' : /^paused$/i.test(String(r.status || '')) ? 'paused' : 'other');
 
@@ -56,7 +56,7 @@
       { t: 'Campaign', f: (r) => `${U.pill(PF[r.platform] || 'neutral', NAME[r.platform] || r.platform)} <b>${esc(r.campaign)}</b><span class="change-sub">id ${esc(r.id)}${r.created_by ? ` · created by ${esc(r.created_by)}${r.created_logged ? `, ${esc(U.bogota(r.created_logged))} Bogota` : ''}` : r.created_at ? ` · created ${esc(U.bogota(r.created_at))} Bogota` : ''}</span>` },
       { t: 'Owner and goal', f: ownerCell },
       { t: 'Status', f: (r) => `${U.pill(stateOf(r) === 'active' ? 'success' : stateOf(r) === 'paused' ? 'warning' : 'neutral', r.status || '–')}${r.delivery ? `<span class="change-sub">${esc(r.delivery)}</span>` : ''}` },
-      { t: 'Dates', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'linkedin_ads']), f: (r) => `${r.start ? esc(U.dshort(r.start)) : '–'} → ${r.end ? esc(U.dshort(r.end)) : '<span class="text-muted">no end</span>'}${r.first_day ? `<span class="change-sub">spent ${esc(U.win(r.first_day, r.last_day))}</span>` : ''}` },
+      { t: 'Dates', tz: U.tzFor(['google_ads', 'meta', 'reddit_ads', 'tiktok_ads', 'linkedin_ads']), f: (r) => `${r.start ? esc(U.dshort(r.start)) : '–'} → ${r.end ? esc(U.dshort(r.end)) : '<span class="text-muted">no end</span>'}${r.first_day ? `<span class="change-sub">spent ${esc(U.win(r.first_day, r.last_day))}</span>` : ''}` },
       { t: 'Budget', f: budget },
       { t: 'Platform goal', f: (r) => `${esc(r.objective || '–')}${r.optimization ? `<span class="change-sub">Optimizes ${esc(r.optimization)}</span>` : ''}${r.bid ? `<span class="change-sub">Bid ${esc(r.bid)}</span>` : ''}` },
       { t: 'Who sees it', f: (r) => `${listOf(r.countries) || '<span class="text-muted">All countries</span>'}${(r.excluded_countries || []).length ? `<span class="change-sub">Not ${listOf(r.excluded_countries, 3)}</span>` : ''}${(r.languages || []).length ? `<span class="change-sub">${listOf(r.languages, 3)}</span>` : ''}${r.audience ? `<span class="change-sub">${esc(r.audience)}</span>` : ''}${(r.placements || []).length ? `<span class="change-sub">${listOf(r.placements, 3)}</span>` : ''}` },

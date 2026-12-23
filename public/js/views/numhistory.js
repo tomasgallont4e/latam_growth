@@ -8,7 +8,7 @@
    The history starts with the first data load after 2026-12-16; earlier moments are unknown. */
 (function (A) {
   const NV = { key: '', status: 'idle', data: null, error: '', at: '', chosen: false, source: '', showAll: false, day: null };
-  const NAME = { google_ads: 'Google Ads', reddit_ads: 'Reddit Ads', linkedin_ads: 'LinkedIn Ads', linkedin: 'LinkedIn page', meta: 'Meta', posthog: 'PostHog', ga4: 'GA4', hubspot: 'HubSpot', clarity: 'Clarity' };
+  const NAME = { google_ads: 'Google Ads', reddit_ads: 'Reddit Ads', tiktok_ads: 'TikTok Ads', linkedin_ads: 'LinkedIn Ads', linkedin: 'LinkedIn page', meta: 'Meta', posthog: 'PostHog', ga4: 'GA4', hubspot: 'HubSpot', clarity: 'Clarity' };
   const redraw = () => (A.renderSoon || A.render)();
   const I = () => A.insights;
   const BOG = 5 * 36e5;

@@ -119,7 +119,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
   const CAMPAIGNS = [
     { key: 'latam', name: 'LATAM', icon: 'earth-americas', start: '2026-10-01' },
     { key: 'rocket', name: 'Rocket', product: 'Rocket.new', icon: 'rocket', start: '2026-12-03', prefix: 'from-rocket', utm: ROCKET_CAMPAIGN, landing: /^\/(es\/)?rocket(\/es)?\/?$/i, landingLabel: '/rocket and /rocket/es',
-      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket' },
+      sources: { google_ads: 'google_ads_rocket', meta: 'meta_rocket', linkedin_ads: 'linkedin_ads_rocket', reddit_ads: 'reddit_ads_rocket', tiktok_ads: 'tiktok_ads_rocket' },
       // Pieces set up before they get traffic (2026-12-08, the Reddit ads the team sent): Results by piece lists them at 0
       // until a visit or an account carries their UTMs.
       pieces: [
@@ -132,7 +132,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'lovable', name: 'Lovable', product: 'Lovable', icon: 'heart', start: '2026-12-10', prefix: 'from-lovable', utmLabel: 'ready- or from-lovable',
       utm: /^(from[-_]lovable([-_]|$)|ready[-_](lovable|emergent|rocket|checklist|report)$)/,
       landing: /^\/(es\/)?(ready(\/checklist)?(\/(es|pt))?|lovable(\/es)?)\/?$/i, landingLabel: '/ready, /ready/checklist (with their /es and /pt pages) and /lovable',
-      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable' },
+      sources: { google_ads: 'google_ads_lovable', meta: 'meta_lovable', linkedin_ads: 'linkedin_ads_lovable', reddit_ads: 'reddit_ads_lovable', tiktok_ads: 'tiktok_ads_lovable' },
       // The links of the launch on Thursday, Dec 17 (company network links and Google Search, sent 2026-12-16): listed at 0
       // until a visit or an account carries them. The Google pieces are the utm_content of each ad's final URL as Google Ads
       // has it (read 2026-12-16), not the rsa-en-<group> pattern of the sheet.
@@ -168,7 +168,7 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
     { key: 'emergent', name: 'Emergent', product: 'Emergent', icon: 'bolt', start: '2026-12-17', prefix: 'from-emergent',
       utm: /^from[-_]emergent([-_]|$)/,
       landing: /^\/(es\/)?(ready(\/(es|pt))?|emergent(\/es)?)\/?$/i, landingLabel: '/ready?from=emergent (also /ready/es and /ready/pt) and /emergent',
-      sources: { google_ads: 'google_ads_emergent', meta: 'meta_emergent', linkedin_ads: 'linkedin_ads_emergent', reddit_ads: 'reddit_ads_emergent' },
+      sources: { google_ads: 'google_ads_emergent', meta: 'meta_emergent', linkedin_ads: 'linkedin_ads_emergent', reddit_ads: 'reddit_ads_emergent', tiktok_ads: 'tiktok_ads_emergent' },
       pieces: [
         { content: 'li-company-1217', campaign: 'from-emergent', source: 'linkedin', medium: 'social' },
         { content: 'x-company-1217', campaign: 'from-emergent', source: 'x', medium: 'social' },
@@ -184,10 +184,10 @@ const ROCKET_CAMPAIGN = /^from[-_]rocket([-_]|$)/;
       ] },
     { key: 'anything', name: 'Anything.com', product: 'Anything (anything.com)', icon: 'right-left', start: '2026-12-10', prefix: 'from-anything',
       utm: /^from[-_](create[-_]?)?anything([-_]|$)/, landing: /^\/(es\/)?(create-?)?anything(\/es)?\/?$/i, landingLabel: '/anything and /anything/es',
-      sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything' } },
+      sources: { google_ads: 'google_ads_anything', meta: 'meta_anything', linkedin_ads: 'linkedin_ads_anything', reddit_ads: 'reddit_ads_anything', tiktok_ads: 'tiktok_ads_anything' } },
     { key: 'global', name: 'Global launch', product: 'Think4Ever global launch', icon: 'globe', start: '2026-12-11', prefix: 'launch_global', utmLabel: 'launch_ outside LATAM',
       utm: { test: isGlobalLaunch }, landing: START_PAGES, landingLabel: '/start and /{language}/start outside LATAM (/fr/start, /es-es/start…)', sharedLanding: true,
-      sources: { google_ads: 'google_ads_global', meta: 'meta_global', linkedin_ads: 'linkedin_ads_global', reddit_ads: 'reddit_ads_global' } },
+      sources: { google_ads: 'google_ads_global', meta: 'meta_global', linkedin_ads: 'linkedin_ads_global', reddit_ads: 'reddit_ads_global', tiktok_ads: 'tiktok_ads_global' } },
   ];
   const OWNED = CAMPAIGNS.filter((c) => c.utm);
   // group: 'program' = the official links of the Developer Network (Early Builders) program, 'general' = everything
